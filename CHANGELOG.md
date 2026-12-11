@@ -5,6 +5,23 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-12
+
+### Added
+- Profile manager local-only dengan lebih daripada satu profile Peranti, Pemain, atau Guest.
+- Switching profile aktif, tambah profile, edit profile bukan aktif, dan delete profile dengan confirmation.
+- Migrasi automatik profile tunggal v1.2.0 kepada storage profile versioned tanpa menghantar data ke P2P.
+
+### Changed
+- Header UI kini sentiasa memaparkan profile aktif dan berubah serta-merta selepas switching.
+- Nama APK release mengandungi versi dan ABI: `Gdroid van 1.3.0 arm64-v8a.apk` serta
+  `Gdroid van 1.3.0 armeabi-v7a.apk`.
+- Workspace dan Android version dinaikkan kepada `1.3.0` (`versionCode 10300`).
+
+### Fixed
+- Profile lama tidak lagi tertindih apabila menambah atau menukar profile.
+- Active profile dipulihkan dengan betul selepas app dimulakan semula.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added

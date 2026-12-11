@@ -58,7 +58,9 @@ sealed interface Dialog {
     data object Rotate : Dialog
     data object Delete : Dialog
     data object Leave : Dialog
-    data object Profile : Dialog
+    data object Profiles : Dialog
+    data class ProfileEdit(val profileId: String?) : Dialog
+    data class DeleteProfile(val profileId: String) : Dialog
     data class MemberDetail(val member: MemberView) : Dialog
 }
 
@@ -70,6 +72,7 @@ fun AppDialogs(
     onScanTicket: ((String?) -> Unit) -> Unit,
     run: (suspend () -> Unit) -> Unit,
     snackbar: androidx.compose.material3.SnackbarHostState,
+    open: (Dialog) -> Unit,
 ) {
     when (dialog) {
         null -> Unit
@@ -113,78 +116,102 @@ fun AppDialogs(
             body = "This device will forget the network. You can re-join later with a ticket.",
             onDismiss = onDismiss,
         ) { run { EngineHolder.leaveNetwork() }; onDismiss() }
-        Dialog.Profile -> ProfileDialog(onDismiss)
+        Dialog.Profiles -> ProfilesDialog(onDismiss, onEdit = { onDismiss(); open(it) })
+        is Dialog.ProfileEdit -> ProfileEditDialog(dialog.profileId, onDismiss)
+        is Dialog.DeleteProfile -> DeleteProfileDialog(dialog.profileId, onDismiss)
         is Dialog.MemberDetail -> MemberDetailDialog(dialog.member, status, onDismiss, run)
     }
 }
 
 @Composable
-private fun ProfileDialog(onDismiss: () -> Unit) {
+private fun ProfilesDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
     val context = LocalContext.current
-    val current by EngineHolder.profile.collectAsState()
-    var displayName by remember(current) { mutableStateOf(current.displayName) }
-    var emoji by remember(current) { mutableStateOf(current.emoji) }
-    var bio by remember(current) { mutableStateOf(current.bio) }
-    var kind by remember(current) { mutableStateOf(current.kind) }
-    val icons = listOf("●", "◆", "★", "✦", "◇")
-
+    val profiles by EngineHolder.profiles.collectAsState()
+    val activeId by EngineHolder.activeProfileId.collectAsState()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("My profile") },
+        title = { Text("Profiles") },
         text = {
-            Column {
-                Text(
-                    "Profil local untuk identiti peranti. Ia tidak dihantar ke network.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Text("Profiles are stored locally and are never sent to the network.", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.size(10.dp))
-                OutlinedTextField(
-                    value = displayName,
-                    onValueChange = { displayName = it.take(32) },
-                    label = { Text("Display name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                profiles.forEach { profile ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        Text(profile.emoji.ifBlank { "●" }, style = MaterialTheme.typography.titleLarge)
+                        Column(Modifier.weight(1f)) {
+                            Text(profile.displayName.ifBlank { "Unnamed profile" }, style = MaterialTheme.typography.bodyLarge)
+                            Text(profile.kind.label + if (profile.id == activeId) " · Active" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (profile.id == activeId) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (profile.id != activeId) {
+                            TextButton(onClick = { EngineHolder.setActiveProfile(context, profile.id) }) { Text("Use") }
+                        }
+                        TextButton(onClick = { onEdit(Dialog.ProfileEdit(profile.id)) }) { Text("Edit") }
+                        TextButton(enabled = profiles.size > 1, onClick = { onEdit(Dialog.DeleteProfile(profile.id)) }) { Text("Delete") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onEdit(Dialog.ProfileEdit(null)) }) { Text("Add profile") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun ProfileEditDialog(profileId: String?, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val profiles by EngineHolder.profiles.collectAsState()
+    val current = profiles.firstOrNull { it.id == profileId }
+    var displayName by remember(profileId, current) { mutableStateOf(current?.displayName.orEmpty()) }
+    var emoji by remember(profileId, current) { mutableStateOf(current?.emoji.orEmpty()) }
+    var bio by remember(profileId, current) { mutableStateOf(current?.bio.orEmpty()) }
+    var kind by remember(profileId, current) { mutableStateOf(current?.kind ?: ProfileKind.DEVICE) }
+    val icons = listOf("●", "◆", "★", "✦", "◇")
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (profileId == null) "Add profile" else "Edit profile") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(value = displayName, onValueChange = { displayName = it.take(32) }, label = { Text("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.size(8.dp))
                 Text("Profile type", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     ProfileKind.entries.forEach { option ->
-                        TextButton(onClick = { kind = option }) {
-                            Text(
-                                option.label,
-                                color = if (kind == option) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        TextButton(onClick = { kind = option }) { Text(option.label, color = if (kind == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                 }
                 Text("Icon", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    icons.forEach { icon ->
-                        TextButton(onClick = { emoji = icon }) {
-                            Text(icon, style = MaterialTheme.typography.titleLarge)
-                        }
-                    }
+                    icons.forEach { icon -> TextButton(onClick = { emoji = icon }) { Text(icon, style = MaterialTheme.typography.titleLarge) } }
                 }
-                OutlinedTextField(
-                    value = bio,
-                    onValueChange = { bio = it.take(120) },
-                    label = { Text("Short bio") },
-                    minLines = 2,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                OutlinedTextField(value = bio, onValueChange = { bio = it.take(120) }, label = { Text("Short bio") }, minLines = 2, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                EngineHolder.saveProfile(
-                    context,
-                    LocalProfile(displayName = displayName, kind = kind, emoji = emoji, bio = bio),
-                )
+                EngineHolder.saveProfile(context, LocalProfile(id = profileId.orEmpty(), displayName = displayName, kind = kind, emoji = emoji, bio = bio))
                 onDismiss()
             }) { Text("Save") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun DeleteProfileDialog(profileId: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete profile?") },
+        text = { Text("This removes the profile from this device. It does not affect the network.") },
+        confirmButton = { TextButton(onClick = { EngineHolder.deleteProfile(context, profileId); onDismiss() }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 

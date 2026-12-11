@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.ipn_mobile.AuditEntry
@@ -50,9 +51,12 @@ object EngineHolder {
     private val _status = MutableStateFlow<NetworkStatus?>(null)
     val status: StateFlow<NetworkStatus?> = _status.asStateFlow()
 
-    /** Local-only identity shown in the Gdroid van UI; never sent through Rust. */
-    private val _profile = MutableStateFlow(LocalProfile())
-    val profile: StateFlow<LocalProfile> = _profile.asStateFlow()
+    /** Local-only identities shown in the Gdroid van UI; never sent through Rust. */
+    private val _profiles = MutableStateFlow<List<LocalProfile>>(emptyList())
+    val profiles: StateFlow<List<LocalProfile>> = _profiles.asStateFlow()
+
+    private val _activeProfileId = MutableStateFlow<String?>(null)
+    val activeProfileId: StateFlow<String?> = _activeProfileId.asStateFlow()
 
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
@@ -103,6 +107,13 @@ object EngineHolder {
     val toasts: SharedFlow<String> = _toasts.asSharedFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    val activeProfile: StateFlow<LocalProfile> = kotlinx.coroutines.flow.combine(
+        _profiles,
+        _activeProfileId,
+    ) { profiles, activeId ->
+        profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull() ?: LocalProfile()
+    }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, LocalProfile())
 
     // Engine callbacks can arrive in bursts (roster + presence + connection changes).
     // Keep one status read in flight and coalesce the burst instead of launching one
@@ -158,7 +169,7 @@ object EngineHolder {
         if (engine != null) return true
         val appCtx = context.applicationContext
         val data = dataDir(appCtx).absolutePath
-        _profile.value = LocalProfileStore.load(appCtx)
+        publishProfiles(LocalProfileStore.load(appCtx))
         val name = deviceName(appCtx)
         Log.i(TAG, "starting engine data=$data name=$name")
         val listener = object : EventListener {
@@ -458,15 +469,19 @@ object EngineHolder {
     suspend fun setNote(nodeId: String, note: String?) =
         io { requireEngine().setNote(nodeId, note) }
 
-    /** Save a profile locally; it is intentionally not part of network state. */
+    /** Save or create a profile locally; it is intentionally not part of network state. */
     fun saveProfile(context: Context, profile: LocalProfile) {
-        val cleaned = profile.copy(
-            displayName = profile.displayName.trim().take(32),
-            emoji = profile.emoji.take(2),
-            bio = profile.bio.trim().take(120),
-        )
-        LocalProfileStore.save(context, cleaned)
-        _profile.value = cleaned
+        publishProfiles(LocalProfileStore.upsert(context, profile))
+    }
+
+    /** Switch only the local UI identity; this does not rename the network node. */
+    fun setActiveProfile(context: Context, id: String) {
+        publishProfiles(LocalProfileStore.setActive(context, id))
+    }
+
+    /** Delete a local profile. The store refuses to delete the last profile. */
+    fun deleteProfile(context: Context, id: String) {
+        publishProfiles(LocalProfileStore.delete(context, id))
     }
 
     suspend fun auditLog(): List<AuditEntry> = io { requireEngine().auditLog() }
@@ -497,6 +512,11 @@ object EngineHolder {
 
     private fun clearPending(nodeId: String) {
         _pendingJoins.value = _pendingJoins.value.filterNot { it.nodeId == nodeId }
+    }
+
+    private fun publishProfiles(snapshot: LocalProfileSnapshot) {
+        _profiles.value = snapshot.profiles
+        _activeProfileId.value = snapshot.activeId
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }

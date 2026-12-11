@@ -78,7 +78,7 @@ fun AppScreen(
     val pendingJoins by EngineHolder.pendingJoins.collectAsState()
     val joinSas by EngineHolder.joinSas.collectAsState()
     val needsConsent by EngineHolder.needsVpnConsent.collectAsState()
-    val profile by EngineHolder.profile.collectAsState()
+    val profile by EngineHolder.activeProfile.collectAsState()
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -156,6 +156,7 @@ fun AppScreen(
         onScanTicket = onScanTicket,
         run = runAction,
         snackbar = snackbar,
+        open = { dialog = it },
     )
 }
 
@@ -409,8 +410,8 @@ private fun NetworkMenu(
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
-            text = { Text("My profile") },
-            onClick = { onAction(Dialog.Profile) },
+            text = { Text("Profiles") },
+            onClick = { onAction(Dialog.Profiles) },
         )
         if (status == null) {
             DropdownMenuItem(
