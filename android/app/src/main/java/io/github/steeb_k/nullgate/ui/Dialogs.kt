@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,12 +28,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import io.github.steeb_k.nullgate.engine.EngineHolder
+import io.github.steeb_k.nullgate.engine.LocalProfile
+import io.github.steeb_k.nullgate.engine.ProfileKind
 import kotlinx.coroutines.launch
 import uniffi.ipn_mobile.MemberView
 import uniffi.ipn_mobile.NetworkStatus
@@ -54,6 +58,7 @@ sealed interface Dialog {
     data object Rotate : Dialog
     data object Delete : Dialog
     data object Leave : Dialog
+    data object Profile : Dialog
     data class MemberDetail(val member: MemberView) : Dialog
 }
 
@@ -108,8 +113,79 @@ fun AppDialogs(
             body = "This device will forget the network. You can re-join later with a ticket.",
             onDismiss = onDismiss,
         ) { run { EngineHolder.leaveNetwork() }; onDismiss() }
+        Dialog.Profile -> ProfileDialog(onDismiss)
         is Dialog.MemberDetail -> MemberDetailDialog(dialog.member, status, onDismiss, run)
     }
+}
+
+@Composable
+private fun ProfileDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val current by EngineHolder.profile.collectAsState()
+    var displayName by remember(current) { mutableStateOf(current.displayName) }
+    var emoji by remember(current) { mutableStateOf(current.emoji) }
+    var bio by remember(current) { mutableStateOf(current.bio) }
+    var kind by remember(current) { mutableStateOf(current.kind) }
+    val icons = listOf("●", "◆", "★", "✦", "◇")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("My profile") },
+        text = {
+            Column {
+                Text(
+                    "Profil local untuk identiti peranti. Ia tidak dihantar ke network.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.size(10.dp))
+                OutlinedTextField(
+                    value = displayName,
+                    onValueChange = { displayName = it.take(32) },
+                    label = { Text("Display name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.size(8.dp))
+                Text("Profile type", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    ProfileKind.entries.forEach { option ->
+                        TextButton(onClick = { kind = option }) {
+                            Text(
+                                option.label,
+                                color = if (kind == option) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                Text("Icon", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    icons.forEach { icon ->
+                        TextButton(onClick = { emoji = icon }) {
+                            Text(icon, style = MaterialTheme.typography.titleLarge)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = bio,
+                    onValueChange = { bio = it.take(120) },
+                    label = { Text("Short bio") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                EngineHolder.saveProfile(
+                    context,
+                    LocalProfile(displayName = displayName, kind = kind, emoji = emoji, bio = bio),
+                )
+                onDismiss()
+            }) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }
 
 @Composable

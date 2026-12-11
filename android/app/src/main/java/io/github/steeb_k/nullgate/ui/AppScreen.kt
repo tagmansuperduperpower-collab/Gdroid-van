@@ -78,6 +78,7 @@ fun AppScreen(
     val pendingJoins by EngineHolder.pendingJoins.collectAsState()
     val joinSas by EngineHolder.joinSas.collectAsState()
     val needsConsent by EngineHolder.needsVpnConsent.collectAsState()
+    val profile by EngineHolder.profile.collectAsState()
 
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -99,7 +100,7 @@ fun AppScreen(
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
-                title = { Text("Nullgate") },
+                title = { Text("Gdroid van") },
                 actions = {
                     // Shown even with no network: relay settings are device-level,
                     // and a token-gated relay may be what this device needs in
@@ -127,6 +128,7 @@ fun AppScreen(
             } else {
                 NetworkBody(
                     status = st,
+                    profile = profile,
                     pendingJoins = pendingJoins,
                     needsConsent = needsConsent,
                     onEnableRouting = onEnableRouting,
@@ -164,7 +166,7 @@ private fun NoNetwork(onCreate: () -> Unit, onJoin: () -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Welcome to Nullgate", style = MaterialTheme.typography.headlineSmall)
+        Text("Welcome to Gdroid van", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.size(8.dp))
         Text(
             "Connect this device to your own private LAN over the internet — no server, " +
@@ -185,6 +187,7 @@ private fun NoNetwork(onCreate: () -> Unit, onJoin: () -> Unit) {
 @Composable
 private fun NetworkBody(
     status: NetworkStatus,
+    profile: io.github.steeb_k.nullgate.engine.LocalProfile,
     pendingJoins: List<EngineHolder.PendingJoin>,
     needsConsent: Boolean,
     onEnableRouting: () -> Unit,
@@ -198,7 +201,7 @@ private fun NetworkBody(
         contentPadding = PaddingValues(bottom = 24.dp),
     ) {
         item(key = "header", contentType = "header") {
-            HeaderCard(status, needsConsent, onEnableRouting, onToggleOnline)
+            HeaderCard(status, profile, needsConsent, onEnableRouting, onToggleOnline)
         }
         // Only admins act on join requests; Peers never see the approval cards
         // (mirrors the desktop GUI, which hides the join-requests area for Peers).
@@ -229,13 +232,29 @@ private fun NetworkBody(
 @Composable
 private fun HeaderCard(
     status: NetworkStatus,
+    profile: io.github.steeb_k.nullgate.engine.LocalProfile,
     needsConsent: Boolean,
     onEnableRouting: () -> Unit,
     onToggleOnline: (Boolean) -> Unit,
 ) {
     Card(Modifier.fillMaxWidth().padding(vertical = 12.dp).animateContentSize()) {
         Column(Modifier.padding(16.dp)) {
-            Text(status.name, style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    profile.emoji.ifBlank { "●" },
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(status.name, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        profile.displayName.ifBlank { "Gdroid van device" } +
+                            " · " + profile.kind.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
             Spacer(Modifier.size(4.dp))
             Text(
                 "You: ${status.selfIp ?: "—"} · ${status.selfRole}" +
@@ -389,6 +408,10 @@ private fun NetworkMenu(
     onAction: (Dialog) -> Unit,
 ) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        DropdownMenuItem(
+            text = { Text("My profile") },
+            onClick = { onAction(Dialog.Profile) },
+        )
         if (status == null) {
             DropdownMenuItem(
                 text = { Text("Relay servers") },

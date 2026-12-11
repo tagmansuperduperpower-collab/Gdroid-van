@@ -50,6 +50,10 @@ object EngineHolder {
     private val _status = MutableStateFlow<NetworkStatus?>(null)
     val status: StateFlow<NetworkStatus?> = _status.asStateFlow()
 
+    /** Local-only identity shown in the Gdroid van UI; never sent through Rust. */
+    private val _profile = MutableStateFlow(LocalProfile())
+    val profile: StateFlow<LocalProfile> = _profile.asStateFlow()
+
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
@@ -154,6 +158,7 @@ object EngineHolder {
         if (engine != null) return true
         val appCtx = context.applicationContext
         val data = dataDir(appCtx).absolutePath
+        _profile.value = LocalProfileStore.load(appCtx)
         val name = deviceName(appCtx)
         Log.i(TAG, "starting engine data=$data name=$name")
         val listener = object : EventListener {
@@ -452,6 +457,17 @@ object EngineHolder {
 
     suspend fun setNote(nodeId: String, note: String?) =
         io { requireEngine().setNote(nodeId, note) }
+
+    /** Save a profile locally; it is intentionally not part of network state. */
+    fun saveProfile(context: Context, profile: LocalProfile) {
+        val cleaned = profile.copy(
+            displayName = profile.displayName.trim().take(32),
+            emoji = profile.emoji.take(2),
+            bio = profile.bio.trim().take(120),
+        )
+        LocalProfileStore.save(context, cleaned)
+        _profile.value = cleaned
+    }
 
     suspend fun auditLog(): List<AuditEntry> = io { requireEngine().auditLog() }
 

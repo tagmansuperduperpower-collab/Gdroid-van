@@ -5,6 +5,26 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-12
+
+### Added
+- Local-only profile untuk identiti **Peranti**, **Pemain**, atau **Guest**, dengan display name,
+  icon, dan bio ringkas yang disimpan secara selamat di peranti Android.
+- Profile card pada header network dan akses **My profile** daripada menu utama.
+
+### Changed
+- Refreshed Android UI dengan penjenamaan Gdroid van, susun atur Material 3 yang lebih kemas,
+  state profile yang jelas, dan transition/animasi Compose yang lebih halus.
+- Workspace dan Android version dinaikkan kepada `1.2.0` (`versionCode 10200`); package id dan
+  protokol P2P dikekalkan untuk keserasian.
+- Nama asset release Android ditetapkan kepada `Gdroid-van-arm64-v8a.apk` dan
+  `Gdroid-van-armeabi-v7a.apk`.
+
+### Fixed
+- Validasi input profile dihadkan panjangnya supaya paparan UI kekal kemas dan tidak membebankan
+  storage tempatan.
+- Pemeriksaan regresi Rust `ipn-core`: semua 82 unit test lulus.
+
 ## [1.1.0] - 2026-12-11
 
 ### Changed
