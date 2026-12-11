@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
+import android.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -469,14 +470,26 @@ object EngineHolder {
     suspend fun setNote(nodeId: String, note: String?) =
         io { requireEngine().setNote(nodeId, note) }
 
-    /** Save or create a profile locally; it is intentionally not part of network state. */
+    /** Save locally, then publish the active profile through authenticated P2P gossip. */
     fun saveProfile(context: Context, profile: LocalProfile) {
-        publishProfiles(LocalProfileStore.upsert(context, profile))
+        val snapshot = LocalProfileStore.upsert(context, profile)
+        publishProfiles(snapshot)
+        publishSharedProfile(snapshot.active)
     }
 
-    /** Switch only the local UI identity; this does not rename the network node. */
+    /** Switch the local identity and republish the active shared profile. */
     fun setActiveProfile(context: Context, id: String) {
-        publishProfiles(LocalProfileStore.setActive(context, id))
+        val snapshot = LocalProfileStore.setActive(context, id)
+        publishProfiles(snapshot)
+        publishSharedProfile(snapshot.active)
+    }
+
+    private fun publishSharedProfile(profile: LocalProfile) {
+        scope.launch {
+            val bytes = profile.avatarBase64?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() }
+            runCatching { requireEngine().setSharedProfile(profile.displayName, bytes) }
+                .onFailure { emit(it.message ?: "Could not publish profile") }
+        }
     }
 
     /** Delete a local profile. The store refuses to delete the last profile. */

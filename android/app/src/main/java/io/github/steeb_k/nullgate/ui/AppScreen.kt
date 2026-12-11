@@ -1,5 +1,8 @@
 package io.github.steeb_k.nullgate.ui
 
+import android.graphics.BitmapFactory
+import androidx.compose.ui.graphics.asImageBitmap
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.PaddingValues
@@ -348,13 +351,14 @@ private fun JoinRequestCard(
 private fun MemberRow(m: MemberView, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val title = remember(m.label, m.hostname, m.nodeId, m.isSelf) {
         buildString {
-            append(m.label ?: m.hostname ?: m.nodeId.take(10))
+            append(m.profileName ?: m.label ?: m.hostname ?: m.nodeId.take(10))
             if (m.isSelf) append(" (you)")
         }
     }
-    val subtitle = remember(m.virtualIp, m.role, m.location, m.accessDisabled) {
+    val subtitle = remember(m.virtualIp, m.role, m.profileKind, m.location, m.accessDisabled) {
         listOfNotNull(
             m.virtualIp,
+            m.profileKind?.replaceFirstChar { it.uppercase() },
             m.role.takeIf { it.isNotEmpty() },
             m.location,
             if (m.accessDisabled) "remote access off" else null,
@@ -364,10 +368,14 @@ private fun MemberRow(m: MemberView, onClick: () -> Unit, modifier: Modifier = M
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(10.dp).clip(CircleShape)
-                .background(if (m.online) Color(0xFF2E9E44) else Color(0xFF9AA0A6)),
-        ) {
+        val avatar = remember(m.profileAvatar) {
+            m.profileAvatar?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+        }
+        if (avatar != null) {
+            androidx.compose.foundation.Image(avatar, contentDescription = "Profile picture", modifier = Modifier.size(36.dp).clip(CircleShape))
+        } else {
+            Box(Modifier.size(10.dp).clip(CircleShape)
+                .background(if (m.online) Color(0xFF2E9E44) else Color(0xFF9AA0A6))) { }
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

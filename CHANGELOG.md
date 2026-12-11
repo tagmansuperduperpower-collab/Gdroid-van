@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.0] - 2026-12-12
+
+- Shared profiles now travel through authenticated private P2P gossip and appear on other members.
+- Profile labels are derived from network lifecycle: Host for the creator and Guest for ticket joiners.
+- Added bounded profile-picture thumbnails with revision checks and safe payload limits.
+- Kept local nicknames and notes private to each device.
+
+
 All notable changes to Nullgate. Format follows [Keep a Changelog](https://keepachangelog.com).
 Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 

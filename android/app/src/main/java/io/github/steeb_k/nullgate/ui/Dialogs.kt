@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.util.Base64
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -133,7 +136,7 @@ private fun ProfilesDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
         title = { Text("Profiles") },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                Text("Profiles are stored locally and are never sent to the network.", style = MaterialTheme.typography.bodySmall)
+                Text("Profiles are signed and shared with network members. Host creates the network; Guest joins with a ticket.", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.size(10.dp))
                 profiles.forEach { profile ->
                     Row(
@@ -171,7 +174,14 @@ private fun ProfileEditDialog(profileId: String?, onDismiss: () -> Unit) {
     var displayName by remember(profileId, current) { mutableStateOf(current?.displayName.orEmpty()) }
     var emoji by remember(profileId, current) { mutableStateOf(current?.emoji.orEmpty()) }
     var bio by remember(profileId, current) { mutableStateOf(current?.bio.orEmpty()) }
-    var kind by remember(profileId, current) { mutableStateOf(current?.kind ?: ProfileKind.DEVICE) }
+    var kind by remember(profileId, current) { mutableStateOf(if (EngineHolder.status.value?.isOriginator == true) ProfileKind.HOST else ProfileKind.GUEST) }
+    var avatarBase64 by remember(profileId, current) { mutableStateOf(current?.avatarBase64) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) runCatching { context.contentResolver.openInputStream(uri)?.use { input ->
+            val raw = input.readBytes()
+            if (raw.size <= 16 * 1024) avatarBase64 = Base64.encodeToString(raw, Base64.NO_WRAP)
+        } }
+    }
     val icons = listOf("●", "◆", "★", "✦", "◇")
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -180,11 +190,12 @@ private fun ProfileEditDialog(profileId: String?, onDismiss: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(value = displayName, onValueChange = { displayName = it.take(32) }, label = { Text("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.size(8.dp))
-                Text("Profile type", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    ProfileKind.entries.forEach { option ->
-                        TextButton(onClick = { kind = option }) { Text(option.label, color = if (kind == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
+                Text("Network label", style = MaterialTheme.typography.labelLarge)
+                Text("${kind.label} (assigned by network)", color = MaterialTheme.colorScheme.primary)
+                Text("Profile picture", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { picker.launch("image/*") }) { Text(if (avatarBase64 == null) "Choose image" else "Change image") }
+                    if (avatarBase64 != null) TextButton(onClick = { avatarBase64 = null }) { Text("Remove") }
                 }
                 Text("Icon", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -195,7 +206,7 @@ private fun ProfileEditDialog(profileId: String?, onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = {
-                EngineHolder.saveProfile(context, LocalProfile(id = profileId.orEmpty(), displayName = displayName, kind = kind, emoji = emoji, bio = bio))
+                EngineHolder.saveProfile(context, LocalProfile(id = profileId.orEmpty(), displayName = displayName, kind = kind, emoji = emoji, bio = bio, avatarBase64 = avatarBase64))
                 onDismiss()
             }) { Text("Save") }
         },

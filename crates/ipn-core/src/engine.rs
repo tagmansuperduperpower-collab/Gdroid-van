@@ -43,7 +43,7 @@ use crate::network::{
 use crate::node::IrohNode;
 #[cfg(not(target_os = "android"))]
 use crate::presence::Locations;
-use crate::presence::{GossipMsg, Presence, PresenceTracker};
+use crate::presence::{GossipMsg, Presence, PresenceTracker, Profile, MAX_PROFILE_AVATAR_BYTES, MAX_PROFILE_NAME};
 use crate::roster::{now_ms, sign, Config, Id, InviteCheck, InviteKind, Nonce, Op, Role, Roster};
 use crate::router::{clamp_tcp_mss, dst_ipv4, is_own_underlay, RouteTable};
 use crate::tun_device::RealTun;
@@ -297,6 +297,12 @@ pub struct MemberView {
     /// Member asked to be hidden (only surfaced to originators).
     #[serde(default)]
     pub hidden: bool,
+    #[serde(default)]
+    pub profile_kind: Option<String>,
+    #[serde(default)]
+    pub profile_name: Option<String>,
+    #[serde(default)]
+    pub profile_avatar: Option<Vec<u8>>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -449,6 +455,8 @@ struct Inner {
     /// This client's **local** free-text notes about other members, keyed by
     /// NodeId hex. Never broadcast — purely local, like nicknames.
     notes: StdRwLock<HashMap<String, String>>,
+    shared_profile: StdRwLock<Option<(String, String, Option<Vec<u8>>)>>,
+    profile_revision: AtomicU64,
     data_dir: PathBuf,
     state: Mutex<State>,
     events: broadcast::Sender<EngineEvent>,
@@ -627,6 +635,8 @@ impl Engine {
             my_id,
             nicknames: StdRwLock::new(nicknames),
             notes: StdRwLock::new(notes),
+            shared_profile: StdRwLock::new(None),
+            profile_revision: AtomicU64::new(0),
             data_dir,
             state: Mutex::new(State {
                 config: None,
@@ -1664,6 +1674,19 @@ impl Engine {
     /// Rename the network. The name is shared: it's published to the signed roster
     /// (any current member may set it, last-writer-wins) so every device converges
     /// to the same name.
+    /// Publish this device's authenticated shared profile to current network members.
+    /// Host/Guest is derived from network lifecycle and cannot be selected by the UI.
+    pub async fn set_shared_profile(&self, display_name: String, avatar: Option<Vec<u8>>) -> Result<()> {
+        let name = display_name.trim().to_string();
+        if name.is_empty() || name.chars().count() > MAX_PROFILE_NAME { bail!("profile name must be 1..32 characters"); }
+        if avatar.as_ref().is_some_and(|a| a.len() > MAX_PROFILE_AVATAR_BYTES) { bail!("profile picture is limited to 16 KiB"); }
+        let (net_id, kind, sender) = { let st = self.inner.state.lock().await; let cfg = st.config.as_ref().context("no network")?; (cfg.secret().network_id(), if cfg.originator_secret.is_some() { "host".to_string() } else { "guest".to_string() }, st.gossip_sender.clone()) };
+        let revision = self.inner.profile_revision.fetch_add(1, Ordering::SeqCst) + 1;
+        *self.inner.shared_profile.write().unwrap() = Some((kind.clone(), name.clone(), avatar.clone()));
+        if let Some(sender) = sender { let p = Profile::signed(net_id, &self.inner.device_key, kind, name, avatar, revision, now_ms()); let mut buf = Vec::new(); ciborium::into_writer(&GossipMsg::Profile(p), &mut buf).expect("serialize profile"); sender.broadcast(Bytes::from(buf)).await?; }
+        let _ = self.inner.events.send(EngineEvent::Changed); Ok(())
+    }
+
     pub async fn set_network_name(&self, name: String) -> Result<()> {
         let name = name.trim().to_string();
         if name.is_empty() {
@@ -1799,6 +1822,9 @@ impl Engine {
                 role,
                 access_disabled,
                 hidden,
+                profile_kind: if is_self { Some(if is_orig { "host".into() } else { "guest".into() }) } else { ps.and_then(|p| p.profile_kind.clone()) },
+                profile_name: if is_self { None } else { ps.and_then(|p| p.profile_name.clone()) },
+                profile_avatar: if is_self { None } else { ps.and_then(|p| p.profile_avatar.clone()) },
                 node_id: node_hex,
             });
         }
@@ -2015,6 +2041,19 @@ async fn activate(inner: &Arc<Inner>, cfg: StoredConfig) -> Result<()> {
                             }
                         }
                     }
+                    GossipMsg::Profile(p) => {
+                        if p.verify(&net_id) && p.node_id != ti.my_id {
+                            let allowed = { let st = ti.state.lock().await; st.roster.member(&p.node_id).is_some() };
+                            let lifecycle_kind_ok = if p.node_id == originator_id { p.kind == "host" } else { p.kind == "guest" };
+                            if allowed && lifecycle_kind_ok {
+                                let mut st = ti.state.lock().await;
+                                let changed = st.presence.record_profile(p.node_id, p.kind, p.display_name, p.avatar, p.revision);
+                                drop(st);
+                                if changed { let _ = ti.events.send(EngineEvent::Changed); }
+                            }
+                        }
+                    }
+                    GossipMsg::Unknown => {}
                     GossipMsg::Locations(loc) => {
                         // Trust only the originator's signed location assertions.
                         if loc.verify(&net_id, &originator_id) {
@@ -2411,6 +2450,15 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
             let mut buf = Vec::new();
             let _ = ciborium::into_writer(&GossipMsg::Presence(p), &mut buf);
             let _ = sender.broadcast(Bytes::from(buf)).await;
+        }
+        let shared_profile = inner.shared_profile.read().unwrap().clone();
+        if let Some((kind, name, avatar)) = shared_profile {
+            let rev = inner.profile_revision.load(Ordering::Relaxed);
+            if rev > 0 && (due_presence || now_coarse % 60_000 < 3_000) {
+                let profile = Profile::signed(cfg.secret().network_id(), &inner.device_key, kind, name, avatar, rev, now_ms());
+                let mut buf = Vec::new(); let _ = ciborium::into_writer(&GossipMsg::Profile(profile), &mut buf);
+                if buf.len() <= 20 * 1024 { let _ = sender.broadcast(Bytes::from(buf)).await; }
+            }
         }
 
         // Originator only: resolve each member's public IP to a location and

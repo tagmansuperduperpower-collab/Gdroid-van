@@ -19,6 +19,51 @@ use serde::{Deserialize, Serialize};
 use crate::roster::Id;
 
 const DOMAIN: &str = "ipn-presence-v1";
+const PROFILE_DOMAIN: &str = "ipn-profile-v1";
+pub const MAX_PROFILE_NAME: usize = 32;
+pub const MAX_PROFILE_AVATAR_BYTES: usize = 16 * 1024;
+
+/// A signed, low-frequency profile update. The avatar is a bounded thumbnail so
+/// profile data can travel over authenticated private gossip without inflating
+/// every heartbeat.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Profile {
+    pub network_id: Id,
+    pub node_id: Id,
+    /// Only `host` (network creator) or `guest` (ticket joiner) is accepted.
+    pub kind: String,
+    pub display_name: String,
+    #[serde(default)]
+    pub avatar: Option<Vec<u8>>,
+    pub revision: u64,
+    pub ts: u64,
+    pub signature: Vec<u8>,
+}
+
+impl Profile {
+    pub fn signed(network_id: Id, key: &SigningKey, kind: String, display_name: String, avatar: Option<Vec<u8>>, revision: u64, ts: u64) -> Self {
+        let node_id = key.verifying_key().to_bytes();
+        let sig = key.sign(&profile_signing_bytes(&network_id, &node_id, &kind, &display_name, &avatar, revision, ts));
+        Self { network_id, node_id, kind, display_name, avatar, revision, ts, signature: sig.to_bytes().to_vec() }
+    }
+
+    pub fn verify(&self, network_id: &Id) -> bool {
+        if &self.network_id != network_id || self.revision == 0 || self.display_name.trim().is_empty()
+            || self.display_name.chars().count() > MAX_PROFILE_NAME
+            || !matches!(self.kind.as_str(), "host" | "guest")
+            || self.avatar.as_ref().is_some_and(|a| a.len() > MAX_PROFILE_AVATAR_BYTES) { return false; }
+        let Ok(sig): Result<[u8; 64], _> = self.signature.as_slice().try_into() else { return false; };
+        let Ok(vk) = VerifyingKey::from_bytes(&self.node_id) else { return false; };
+        vk.verify_strict(&profile_signing_bytes(&self.network_id, &self.node_id, &self.kind, &self.display_name, &self.avatar, self.revision, self.ts), &Signature::from_bytes(&sig)).is_ok()
+    }
+}
+
+fn profile_signing_bytes(network_id: &Id, node_id: &Id, kind: &str, display_name: &str, avatar: &Option<Vec<u8>>, revision: u64, ts: u64) -> Vec<u8> {
+    #[derive(Serialize)] struct View<'a> { domain: &'static str, network_id: &'a Id, node_id: &'a Id, kind: &'a str, display_name: &'a str, avatar: &'a Option<Vec<u8>>, revision: u64, ts: u64 }
+    let mut buf = Vec::new();
+    ciborium::into_writer(&View { domain: PROFILE_DOMAIN, network_id, node_id, kind, display_name, avatar, revision, ts }, &mut buf).expect("serialize profile view");
+    buf
+}
 
 /// A signed presence heartbeat broadcast by a member. Carries the device's
 /// **actual current** OS hostname (the shared identifier) and its self-known
@@ -211,6 +256,9 @@ fn loc_signing_bytes(network_id: &Id, entries: &[(Id, String)], ts: u64) -> Vec<
 pub enum GossipMsg {
     Presence(Presence),
     Locations(Locations),
+    Profile(Profile),
+    #[serde(other)]
+    Unknown,
 }
 
 /// What the UI shows for one peer.
@@ -236,6 +284,10 @@ pub struct PeerStatus {
     pub last_seen: u64,
     /// Whether we currently hold a live connection to this peer.
     pub online: bool,
+    pub profile_kind: Option<String>,
+    pub profile_name: Option<String>,
+    pub profile_avatar: Option<Vec<u8>>,
+    pub profile_revision: u64,
 }
 
 /// Tracks the latest presence/observation for each known peer. The engine feeds
@@ -341,6 +393,14 @@ impl PresenceTracker {
         let changed = e.location != location;
         e.location = location;
         changed
+    }
+
+    pub fn record_profile(&mut self, node_id: Id, kind: String, display_name: String, avatar: Option<Vec<u8>>, revision: u64) -> bool {
+        if revision == 0 || display_name.trim().is_empty() || display_name.chars().count() > MAX_PROFILE_NAME || !matches!(kind.as_str(), "host" | "guest") || avatar.as_ref().is_some_and(|a| a.len() > MAX_PROFILE_AVATAR_BYTES) { return false; }
+        let e = self.peers.entry(node_id).or_default();
+        if revision <= e.profile_revision { return false; }
+        let changed = e.profile_kind.as_deref() != Some(kind.as_str()) || e.profile_name.as_deref() != Some(display_name.as_str()) || e.profile_avatar != avatar;
+        e.profile_kind = Some(kind); e.profile_name = Some(display_name); e.profile_avatar = avatar; e.profile_revision = revision; changed
     }
 
     pub fn get(&self, node_id: &Id) -> Option<&PeerStatus> {
@@ -458,5 +518,41 @@ mod tests {
         assert!(t.set_location(id, Some("Osaka, Japan".into())));
         assert!(!t.set_location(id, Some("Osaka, Japan".into())));
         assert!(t.set_location(id, None));
+    }
+}
+
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+
+    fn key(seed: u8) -> SigningKey { SigningKey::from_bytes(&[seed; 32]) }
+
+    #[test]
+    fn profile_signs_and_rejects_tampering() {
+        let net = [7u8; 32];
+        let mut p = Profile::signed(net, &key(1), "guest".into(), "Sham".into(), Some(vec![1, 2, 3]), 1, 10);
+        assert!(p.verify(&net));
+        p.display_name = "forged".into();
+        assert!(!p.verify(&net));
+    }
+
+    #[test]
+    fn profile_bounds_are_enforced() {
+        let net = [7u8; 32];
+        let p = Profile::signed(net, &key(1), "guest".into(), "x".repeat(MAX_PROFILE_NAME + 1), None, 1, 10);
+        assert!(!p.verify(&net));
+        let p = Profile::signed(net, &key(1), "guest".into(), "ok".into(), Some(vec![0; MAX_PROFILE_AVATAR_BYTES + 1]), 1, 10);
+        assert!(!p.verify(&net));
+    }
+
+    #[test]
+    fn profile_revision_is_monotonic() {
+        let mut t = PresenceTracker::default();
+        let id = key(2).verifying_key().to_bytes();
+        assert!(t.record_profile(id, "guest".into(), "new".into(), None, 2));
+        assert!(!t.record_profile(id, "guest".into(), "old".into(), None, 1));
+        assert_eq!(t.get(&id).unwrap().profile_name.as_deref(), Some("new"));
     }
 }

@@ -74,6 +74,9 @@ pub struct MemberView {
     pub role: String,
     pub access_disabled: bool,
     pub hidden: bool,
+    pub profile_kind: Option<String>,
+    pub profile_name: Option<String>,
+    pub profile_avatar: Option<Vec<u8>>,
 }
 
 impl From<ipn_core::MemberView> for MemberView {
@@ -96,6 +99,9 @@ impl From<ipn_core::MemberView> for MemberView {
             role: m.role,
             access_disabled: m.access_disabled,
             hidden: m.hidden,
+            profile_kind: m.profile_kind,
+            profile_name: m.profile_name,
+            profile_avatar: m.profile_avatar,
         }
     }
 }
@@ -374,6 +380,11 @@ impl MobileEngine {
         Ok(self
             .rt
             .block_on(async { self.inner.engine.join_network(&ticket).await })?)
+    }
+
+    /// Publish a bounded, authenticated Host/Guest profile and optional thumbnail.
+    pub fn set_shared_profile(&self, display_name: String, avatar: Option<Vec<u8>>) -> Result<()> {
+        Ok(self.rt.block_on(async { self.inner.engine.set_shared_profile(display_name, avatar).await })?)
     }
 
     /// Leave the network entirely (forget the config + secrets; keep the device key).
