@@ -5,6 +5,16 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-11
+
+### Changed
+- Upgraded the Android Compose Material 3 baseline and added smoother list, card, and
+  routing-state transitions.
+- Coalesced Android status refreshes and network recovery callbacks to reduce UI and
+  reconnect churn.
+- Limited concurrent peer dials and tuned Android retry cadence to reduce handshake
+  storms across joined devices while preserving direct-path preference.
+
 ## [1.0.0] - 2026-12-11
 
 ### Added

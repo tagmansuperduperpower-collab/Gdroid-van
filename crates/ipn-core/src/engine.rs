@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock, RwLock as StdRwLock};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -32,11 +32,11 @@ use iroh_gossip::proto::TopicId;
 use rand::RngCore;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use tokio::sync::{broadcast, mpsc, oneshot, Mutex, Notify};
+use tokio::sync::{broadcast, mpsc, oneshot, Mutex, Notify, Semaphore};
 
 use crate::admission;
-use crate::membership;
 use crate::conntrack::Conntrack;
+use crate::membership;
 use crate::network::{
     decode_recovery_key, encode_recovery_key, generate_originator_key, NetworkSecret, Ticket,
 };
@@ -72,6 +72,9 @@ const CONFIG_FILE: &str = "network.cbor";
 /// exhaustion behind n0-computer/iroh#4390, see `docs/architecture.md`). It was
 /// originally, and wrongly, blamed for filling iroh's mapped-address cache
 /// (iroh#4293); the throttle stays for what it actually does.
+#[cfg(target_os = "android")]
+const DOC_RESYNC_MS: u64 = 60_000;
+#[cfg(not(target_os = "android"))]
 const DOC_RESYNC_MS: u64 = 30_000;
 
 /// A peer whose presence heartbeat we've heard within this window counts as
@@ -90,6 +93,9 @@ const GOSSIP_JOIN_MS: u64 = 60_000;
 /// Faster `join_peers` cadence while we have **zero** gossip neighbors — we're
 /// isolated and need to (re)join the mesh promptly (e.g. right after startup or a
 /// network blip). Once neighbors exist we fall back to [`GOSSIP_JOIN_MS`].
+#[cfg(target_os = "android")]
+const GOSSIP_JOIN_RETRY_MS: u64 = 30_000;
+#[cfg(not(target_os = "android"))]
 const GOSSIP_JOIN_RETRY_MS: u64 = 15_000;
 
 /// Upper bound on a single mesh dial (`endpoint.connect()` + admission handshake).
@@ -97,6 +103,9 @@ const GOSSIP_JOIN_RETRY_MS: u64 = 15_000;
 /// combined with the periodic re-dial that would accumulate iroh connection/path
 /// state every tick (see the daemon memory-growth investigation). Generous enough
 /// for a slow relay+holepunch path on a healthy network.
+#[cfg(target_os = "android")]
+const DIAL_TIMEOUT: Duration = Duration::from_secs(8);
+#[cfg(not(target_os = "android"))]
 const DIAL_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Maintenance-loop cadence in [`Pace::Interactive`] — the historical 3s tick that
@@ -132,7 +141,26 @@ const DIAL_BACKOFF_MAX_MS: u64 = 300_000;
 /// flapping link (including for our own VPN interface coming up). One burst per
 /// window recovers just as well; the extras re-ran the full dial fan-out over the
 /// same network state, a top data burner on metered connections.
+#[cfg(target_os = "android")]
+const RECOVERY_BURST_COOLDOWN_MS: u64 = 60_000;
+#[cfg(not(target_os = "android"))]
 const RECOVERY_BURST_COOLDOWN_MS: u64 = 20_000;
+
+/// Bound simultaneous handshakes after a network transition. A large fan-out
+/// creates CPU/queue contention and worsens the first-packet latency for every
+/// peer; the limit is compiled into every member, so the improvement is network-wide.
+#[cfg(target_os = "android")]
+const MAX_CONCURRENT_DIALS: usize = 4;
+#[cfg(not(target_os = "android"))]
+const MAX_CONCURRENT_DIALS: usize = 16;
+
+static DIAL_SEMAPHORE: OnceLock<Arc<Semaphore>> = OnceLock::new();
+
+fn dial_semaphore() -> Arc<Semaphore> {
+    DIAL_SEMAPHORE
+        .get_or_init(|| Arc::new(Semaphore::new(MAX_CONCURRENT_DIALS)))
+        .clone()
+}
 
 /// Cadence of the periodic `net-stats` log line (see [`log_net_stats`]).
 const NET_STATS_LOG_MS: u64 = 60_000;
@@ -1007,14 +1035,22 @@ impl Engine {
         let originator = self.originator_key().await?;
         let net_id = {
             let st = self.inner.state.lock().await;
-            st.config.as_ref().context("no network")?.secret().network_id()
+            st.config
+                .as_ref()
+                .context("no network")?
+                .secret()
+                .network_id()
         };
         let entry = sign(
             net_id,
             &originator,
             Op::SetRole {
                 node_id: id,
-                role: if controller { Role::Controller } else { Role::Peer },
+                role: if controller {
+                    Role::Controller
+                } else {
+                    Role::Peer
+                },
                 ts: now_ms(),
             },
         );
@@ -1390,7 +1426,11 @@ impl Engine {
             .store(disabled, Ordering::Relaxed);
         tracing::info!(
             "remote access {}",
-            if disabled { "DISABLED — inbound blocked" } else { "enabled" }
+            if disabled {
+                "DISABLED — inbound blocked"
+            } else {
+                "enabled"
+            }
         );
         self.persist_prefs();
         let _ = self.inner.events.send(EngineEvent::Changed);
@@ -1403,7 +1443,11 @@ impl Engine {
         self.inner.hidden.store(hidden, Ordering::Relaxed);
         tracing::info!(
             "device {} member list",
-            if hidden { "HIDDEN from (inbound blocked)" } else { "visible in" }
+            if hidden {
+                "HIDDEN from (inbound blocked)"
+            } else {
+                "visible in"
+            }
         );
         self.persist_prefs();
         let _ = self.inner.events.send(EngineEvent::Changed);
@@ -1534,21 +1578,30 @@ impl Engine {
         let (doc, originator_id) = {
             let st = self.inner.state.lock().await;
             let cfg = st.config.as_ref().context("no network")?;
-            (st.doc.clone().context("network offline")?, cfg.originator_id)
+            (
+                st.doc.clone().context("network offline")?,
+                cfg.originator_id,
+            )
         };
         let entries = membership::load_entries(&doc, self.inner.node().blobs.blobs()).await?;
 
         // Resolve friendly names from Add hostnames + this client's local nicknames.
         let mut hostnames: HashMap<Id, String> = HashMap::new();
         for e in &entries {
-            if let Op::Add { node_id, hostname, .. } = &e.op {
+            if let Op::Add {
+                node_id, hostname, ..
+            } = &e.op
+            {
                 hostnames.insert(*node_id, hostname.clone());
             }
         }
         let nicks = self.inner.nicknames.read().unwrap();
         let name_of = |id: &Id| -> Option<String> {
             let hex = data_encoding::HEXLOWER.encode(id);
-            nicks.get(&hex).cloned().or_else(|| hostnames.get(id).cloned())
+            nicks
+                .get(&hex)
+                .cloned()
+                .or_else(|| hostnames.get(id).cloned())
         };
         let label = |id: &Id| name_of(id).unwrap_or_else(|| short(id));
 
@@ -1567,7 +1620,9 @@ impl Engine {
                 Op::SetRole { node_id, role, .. } => {
                     format!("Set {} to {}", label(node_id), role.as_str())
                 }
-                Op::SetInvite { kind, single_use, .. } => match kind {
+                Op::SetInvite {
+                    kind, single_use, ..
+                } => match kind {
                     InviteKind::Peer => format!(
                         "Regenerated the Peer join code{}",
                         if *single_use { " (single-use)" } else { "" }
@@ -1589,7 +1644,10 @@ impl Engine {
                     Some("Originator (master key)".to_string()),
                 )
             } else {
-                (data_encoding::HEXLOWER.encode(&e.signer), name_of(&e.signer))
+                (
+                    data_encoding::HEXLOWER.encode(&e.signer),
+                    name_of(&e.signer),
+                )
             };
             out.push(AuditEntry {
                 ts,
@@ -1613,7 +1671,11 @@ impl Engine {
         }
         let net_id = {
             let st = self.inner.state.lock().await;
-            st.config.as_ref().context("no network")?.secret().network_id()
+            st.config
+                .as_ref()
+                .context("no network")?
+                .secret()
+                .network_id()
         };
         let entry = sign(
             net_id,
@@ -1651,7 +1713,7 @@ impl Engine {
     /// for a member. Stored locally and never broadcast.
     pub async fn set_note(&self, node_id_hex: &str, note: Option<String>) -> Result<()> {
         let _ = parse_id(node_id_hex)?; // validate it's a real NodeId hex
-        // Keep the note verbatim (it may span lines); only a fully-blank note clears it.
+                                        // Keep the note verbatim (it may span lines); only a fully-blank note clears it.
         let note = note.filter(|s| !s.trim().is_empty());
         {
             let mut map = self.inner.notes.write().unwrap();
@@ -1806,7 +1868,11 @@ impl Engine {
 /// so when the node is closed the old loops end on their own.
 async fn spawn_node(
     data_dir: &Path,
-) -> Result<(IrohNode, mpsc::Receiver<Connection>, mpsc::Receiver<Connection>)> {
+) -> Result<(
+    IrohNode,
+    mpsc::Receiver<Connection>,
+    mpsc::Receiver<Connection>,
+)> {
     let (mesh_tx, mesh_rx) = mpsc::channel::<Connection>(32);
     let (join_tx, join_rx) = mpsc::channel::<Connection>(32);
     let node = IrohNode::spawn_with(data_dir, |b| {
@@ -1843,7 +1909,10 @@ async fn rebuild_node(inner: &Arc<Inner>) -> Result<()> {
     // rebuilds never restored connectivity while a process restart fixed it in
     // 5 s — if this logs the SAME port every rebuild, the endpoint is re-binding
     // a port whose NAT state died, and the fresh-process fix is a fresh port.
-    tracing::info!("rebuilt endpoint bound to {:?}", node.endpoint.bound_sockets());
+    tracing::info!(
+        "rebuilt endpoint bound to {:?}",
+        node.endpoint.bound_sockets()
+    );
     *inner.node.write().unwrap() = Arc::new(node);
     spawn_accept_loop(inner.clone(), mesh_rx, handle_mesh_incoming);
     spawn_accept_loop(inner.clone(), join_rx, handle_join_incoming);
@@ -2101,7 +2170,9 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
         || now_coarse.saturating_sub(inner.last_roster_rebuild.load(Ordering::Relaxed))
             > ROSTER_REBUILD_CATCHALL_MS;
     let roster = if rebuild {
-        inner.last_roster_rebuild.store(now_coarse, Ordering::Relaxed);
+        inner
+            .last_roster_rebuild
+            .store(now_coarse, Ordering::Relaxed);
         membership::build_roster(&cfg.roster_cfg(), &doc, inner.node().blobs.blobs()).await?
     } else {
         inner.state.lock().await.roster.clone()
@@ -2184,11 +2255,7 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
     // dialed and bounds each attempt; on top of that, `dial_backoff_filter` spaces
     // out retries to a *persistently* unreachable member (previously a flat ~20s
     // forever), which saves battery and metered data.
-    let to_dial = dial_backoff_filter(
-        to_dial,
-        &inner.dial_backoff.lock().unwrap(),
-        now_coarse,
-    );
+    let to_dial = dial_backoff_filter(to_dial, &inner.dial_backoff.lock().unwrap(), now_coarse);
     let psk = cfg.secret().psk();
     let dial_inner = inner.clone();
     let outcome_inner = inner.clone();
@@ -2200,11 +2267,17 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
             async move { dial_member(&inner, peer, psk).await }
         },
         move |peer, success| {
-            outcome_inner.stats.dial_attempts.fetch_add(1, Ordering::Relaxed);
+            outcome_inner
+                .stats
+                .dial_attempts
+                .fetch_add(1, Ordering::Relaxed);
             if success {
                 reset_dial_backoff(&outcome_inner.dial_backoff, &peer);
             } else {
-                outcome_inner.stats.dial_failures.fetch_add(1, Ordering::Relaxed);
+                outcome_inner
+                    .stats
+                    .dial_failures
+                    .fetch_add(1, Ordering::Relaxed);
                 record_dial_failure(&outcome_inner.dial_backoff, peer, now_ms());
             }
         },
@@ -2273,8 +2346,10 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
                 .stats
                 .doc_reseed_targets
                 .fetch_add(targets.len() as u64, Ordering::Relaxed);
-            let addrs: Vec<EndpointAddr> =
-                targets.iter().filter_map(|id| bootstrap_addr(id).ok()).collect();
+            let addrs: Vec<EndpointAddr> = targets
+                .iter()
+                .filter_map(|id| bootstrap_addr(id).ok())
+                .collect();
             let doc = doc.clone();
             tokio::spawn(async move {
                 if let Err(e) = doc.start_sync(addrs).await {
@@ -2315,8 +2390,13 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
             || now_coarse.saturating_sub(inner.last_presence_broadcast.load(Ordering::Relaxed))
                 >= PRESENCE_BROADCAST_BG_MS;
         if due_presence {
-            inner.last_presence_broadcast.store(now_coarse, Ordering::Relaxed);
-            inner.stats.presence_broadcasts.fetch_add(1, Ordering::Relaxed);
+            inner
+                .last_presence_broadcast
+                .store(now_coarse, Ordering::Relaxed);
+            inner
+                .stats
+                .presence_broadcasts
+                .fetch_add(1, Ordering::Relaxed);
             let rad = inner.remote_access_disabled.load(Ordering::Relaxed);
             let hid = inner.hidden.load(Ordering::Relaxed);
             let p = Presence::signed(
@@ -2394,8 +2474,7 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
             } else {
                 GOSSIP_JOIN_MS
             };
-            let due =
-                now.saturating_sub(inner.last_gossip_join.load(Ordering::Relaxed)) > cadence;
+            let due = now.saturating_sub(inner.last_gossip_join.load(Ordering::Relaxed)) > cadence;
             if member_set_changed || due {
                 inner.last_gossip_join.store(now, Ordering::Relaxed);
                 inner
@@ -2416,9 +2495,14 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
     for peer in live {
         let ci = conn_info(inner, &peer).await;
         let mut st = inner.state.lock().await;
-        dirty |= st
-            .presence
-            .record_connection(peer, ci.observed, ci.direct, ci.local_ip, ci.public_ip, true);
+        dirty |= st.presence.record_connection(
+            peer,
+            ci.observed,
+            ci.direct,
+            ci.local_ip,
+            ci.public_ip,
+            true,
+        );
     }
 
     // Persist last-seen (throttled) so "offline > 1 week" survives restarts.
@@ -2490,6 +2574,10 @@ where
         let on_outcome = on_outcome.clone();
         tokio::spawn(async move {
             let _slot = DialSlot { dialing, peer };
+            let _permit = dial_semaphore()
+                .acquire_owned()
+                .await
+                .expect("dial semaphore stays alive for process lifetime");
             let success = match tokio::time::timeout(DIAL_TIMEOUT, dial(peer)).await {
                 Ok(Ok(())) => true,
                 Ok(Err(e)) => {
@@ -2515,11 +2603,7 @@ where
 /// Filter `to_dial` down to peers whose backoff window has elapsed. Peers with no
 /// backoff entry (never failed, or reset by a success/heartbeat) always pass. Pure
 /// (no clock, no I/O) so the schedule is unit-tested directly.
-fn dial_backoff_filter(
-    to_dial: Vec<Id>,
-    backoff: &HashMap<Id, BackoffEntry>,
-    now: u64,
-) -> Vec<Id> {
+fn dial_backoff_filter(to_dial: Vec<Id>, backoff: &HashMap<Id, BackoffEntry>, now: u64) -> Vec<Id> {
     to_dial
         .into_iter()
         .filter(|id| backoff.get(id).map_or(true, |e| now >= e.next_ok_ms))
@@ -2737,7 +2821,8 @@ async fn handle_join_incoming(inner: Arc<Inner>, conn: Connection) {
     let (tx, rx) = oneshot::channel();
     {
         let mut st = inner.state.lock().await;
-        st.pending.insert(verified.peer_id, PendingJoin { responder: tx });
+        st.pending
+            .insert(verified.peer_id, PendingJoin { responder: tx });
     }
     let _ = inner.events.send(EngineEvent::JoinRequest {
         node_id: data_encoding::HEXLOWER.encode(&verified.peer_id),
@@ -2841,7 +2926,8 @@ async fn join_handshake(inner: &Arc<Inner>, cfg: &StoredConfig, ticket: &Ticket)
                 let doc = inner.state.lock().await.doc.clone();
                 if let Some(doc) = doc {
                     if let Ok(r) =
-                        membership::build_roster(&roster_cfg, &doc, inner.node().blobs.blobs()).await
+                        membership::build_roster(&roster_cfg, &doc, inner.node().blobs.blobs())
+                            .await
                     {
                         if r.is_member(&inner.my_id) {
                             joined = true;
@@ -2882,8 +2968,8 @@ async fn admit_member(
     let (frozen, can_admit, virtual_ip) = {
         let st = inner.state.lock().await;
         let cfg = st.config.as_ref().context("no network")?;
-        let can = cfg.originator_secret.is_some()
-            || st.roster.role(&inner.my_id) == Role::Controller;
+        let can =
+            cfg.originator_secret.is_some() || st.roster.role(&inner.my_id) == Role::Controller;
         let ip = st.roster.lowest_free_host(cfg.subnet());
         (st.roster.frozen(), can, ip)
     };
@@ -2952,7 +3038,9 @@ async fn register_mesh(inner: &Arc<Inner>, peer: Id, conn: Connection) {
                     conn.side(),
                 );
                 if keep_new {
-                    let old = conns.insert(peer, conn.clone()).expect("existing was present");
+                    let old = conns
+                        .insert(peer, conn.clone())
+                        .expect("existing was present");
                     DupVerdict::ReplaceOld(old)
                 } else {
                     DupVerdict::KeepExisting
@@ -2997,7 +3085,8 @@ async fn register_mesh(inner: &Arc<Inner>, peer: Id, conn: Connection) {
     reset_dial_backoff(&inner.dial_backoff, &peer);
     {
         let mut st = inner.state.lock().await;
-        st.presence.record_connection(peer, None, None, None, None, true);
+        st.presence
+            .record_connection(peer, None, None, None, None, true);
     }
     tracing::info!(
         "mesh {dir} connection established to {} (id {})",
@@ -3071,7 +3160,8 @@ async fn register_mesh(inner: &Arc<Inner>, peer: Id, conn: Connection) {
                 ),
             }
             let mut st = inner2.state.lock().await;
-            st.presence.record_connection(peer, None, None, None, None, false);
+            st.presence
+                .record_connection(peer, None, None, None, None, false);
             drop(st);
             let _ = inner2.events.send(EngineEvent::Changed);
         } else {
@@ -3210,12 +3300,7 @@ fn spawn_tun_pump(inner: &Arc<Inner>, tun: Arc<RealTun>) {
                         if now.saturating_sub(last) >= DEMAND_DIAL_KICK_MS
                             && inner2
                                 .last_demand_kick
-                                .compare_exchange(
-                                    last,
-                                    now,
-                                    Ordering::SeqCst,
-                                    Ordering::Relaxed,
-                                )
+                                .compare_exchange(last, now, Ordering::SeqCst, Ordering::Relaxed)
                                 .is_ok()
                         {
                             tracing::debug!("demand-dial kick for {}", short(&peer));
@@ -3349,7 +3434,10 @@ async fn ensure_geo(inner: &Arc<Inner>) {
 #[cfg(not(target_os = "android"))]
 fn file_older_than(path: &Path, secs: u64) -> bool {
     match std::fs::metadata(path).and_then(|m| m.modified()) {
-        Ok(modified) => modified.elapsed().map(|d| d.as_secs() > secs).unwrap_or(true),
+        Ok(modified) => modified
+            .elapsed()
+            .map(|d| d.as_secs() > secs)
+            .unwrap_or(true),
         Err(_) => true,
     }
 }
@@ -3644,7 +3732,9 @@ async fn rebind_for_relay_tokens(inner: Arc<Inner>, generation: u64) {
     let apply = match rebuild_node(&inner).await {
         Ok(()) => RelayApply::Applied,
         Err(e) => {
-            let reason = format!("rebinding the endpoint for the new relay token failed: {e:#}; restart the daemon");
+            let reason = format!(
+                "rebinding the endpoint for the new relay token failed: {e:#}; restart the daemon"
+            );
             tracing::error!("{reason}");
             RelayApply::Failed { reason }
         }
@@ -3932,7 +4022,11 @@ mod dial_tests {
             1,
             "500 ticks must launch exactly one in-flight dial, not one per tick"
         );
-        assert_eq!(dialing.lock().unwrap().len(), 1, "peer tracked as in-flight");
+        assert_eq!(
+            dialing.lock().unwrap().len(),
+            1,
+            "peer tracked as in-flight"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -3951,7 +4045,10 @@ mod dial_tests {
         spawn_dials(&dialing, vec![peer], dial.clone(), |_, _| {});
         settle().await;
         assert_eq!(calls.load(Ordering::SeqCst), 1);
-        assert!(dialing.lock().unwrap().contains(&peer), "in flight before timeout");
+        assert!(
+            dialing.lock().unwrap().contains(&peer),
+            "in flight before timeout"
+        );
 
         // Past the bound, the stuck dial is abandoned and its slot released — this is
         // what stops the unbounded accumulation while still permitting a later retry.
@@ -3965,7 +4062,11 @@ mod dial_tests {
         // The next tick is now free to re-dial the (still unreachable) peer.
         spawn_dials(&dialing, vec![peer], dial.clone(), |_, _| {});
         settle().await;
-        assert_eq!(calls.load(Ordering::SeqCst), 2, "retry after the slot freed");
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            2,
+            "retry after the slot freed"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -3987,11 +4088,14 @@ mod dial_tests {
         spawn_dials(&dialing, peers, dial.clone(), |_, _| {});
         settle().await;
 
-        assert_eq!(calls.load(Ordering::SeqCst), 3, "one dial per distinct peer");
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            3,
+            "one dial per distinct peer"
+        );
         assert_eq!(dialing.lock().unwrap().len(), 3);
     }
 }
-
 
 /// Tests for the duplicate-connection tie-break that fixes the unexplained per-peer
 /// drops: a simultaneous double-dial must converge on **one** connection at *both*
@@ -4022,8 +4126,20 @@ mod dup_tests {
     fn same_direction_duplicate_prefers_newer() {
         // Re-dial from the same initiator (both inbound, or both outbound): the newer
         // connection wins.
-        assert!(resolve_duplicate(&id(1), &id(2), Side::Server, false, Side::Server));
-        assert!(resolve_duplicate(&id(1), &id(2), Side::Client, false, Side::Client));
+        assert!(resolve_duplicate(
+            &id(1),
+            &id(2),
+            Side::Server,
+            false,
+            Side::Server
+        ));
+        assert!(resolve_duplicate(
+            &id(1),
+            &id(2),
+            Side::Client,
+            false,
+            Side::Client
+        ));
     }
 
     #[test]
@@ -4068,12 +4184,36 @@ mod dup_tests {
             // The winning connection is the one initiated by `lo`. Verify each side,
             // starting from either connection as the incumbent, keeps that one.
             // A(lo) keeps the conn it initiated (Client); rejects the peer-initiated one.
-            assert!(resolve_duplicate(&lo, &hi, Side::Server, false, Side::Client));
-            assert!(!resolve_duplicate(&lo, &hi, Side::Client, false, Side::Server));
+            assert!(resolve_duplicate(
+                &lo,
+                &hi,
+                Side::Server,
+                false,
+                Side::Client
+            ));
+            assert!(!resolve_duplicate(
+                &lo,
+                &hi,
+                Side::Client,
+                false,
+                Side::Server
+            ));
             // B(hi) keeps the conn lo initiated (which is inbound/Server to B); rejects
             // the one B itself initiated.
-            assert!(resolve_duplicate(&hi, &lo, Side::Client, false, Side::Server));
-            assert!(!resolve_duplicate(&hi, &lo, Side::Server, false, Side::Client));
+            assert!(resolve_duplicate(
+                &hi,
+                &lo,
+                Side::Client,
+                false,
+                Side::Server
+            ));
+            assert!(!resolve_duplicate(
+                &hi,
+                &lo,
+                Side::Server,
+                false,
+                Side::Client
+            ));
         }
     }
 }
@@ -4121,10 +4261,9 @@ mod reseed_tests {
         let members: BTreeSet<Id> = [id(1), id(2), id(3), id(4)].into_iter().collect();
         let connected: HashSet<Id> = [id(1)].into_iter().collect(); // 1 has a live conn
         let fresh: HashSet<Id> = [id(2)].into_iter().collect(); // 2 has a fresh heartbeat
-        // 3 and 4 are unreachable and must be skipped.
-        let mut got =
-            doc_reseed_targets(&members, &connected, |x| fresh.contains(x), false, true)
-                .expect("reachable members present");
+                                                                // 3 and 4 are unreachable and must be skipped.
+        let mut got = doc_reseed_targets(&members, &connected, |x| fresh.contains(x), false, true)
+            .expect("reachable members present");
         got.sort();
         assert_eq!(got, vec![id(1), id(2)], "only conn-held or fresh members");
     }

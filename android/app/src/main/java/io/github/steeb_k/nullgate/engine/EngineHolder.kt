@@ -9,6 +9,7 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -26,6 +27,7 @@ import uniffi.ipn_mobile.RelayPolicy
 import uniffi.ipn_mobile.RelayServer
 import uniffi.ipn_mobile.RelayStatus
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Process-wide owner of the one [MobileEngine]. The foreground
@@ -97,6 +99,12 @@ object EngineHolder {
     val toasts: SharedFlow<String> = _toasts.asSharedFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // Engine callbacks can arrive in bursts (roster + presence + connection changes).
+    // Keep one status read in flight and coalesce the burst instead of launching one
+    // JNI/UniFFI call per callback.
+    private val statusRefreshPending = AtomicBoolean(false)
+    private val statusRefreshAgain = AtomicBoolean(false)
 
     @Volatile
     private var engine: MobileEngine? = null
@@ -203,6 +211,7 @@ object EngineHolder {
     private var rebuildsWithoutHealth = 0
 
     fun healthCheck(context: Context) {
+        if (engine == null) return
         val wl = runCatching {
             (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nullgate:health")
@@ -330,9 +339,22 @@ object EngineHolder {
     fun isTunnelActive(): Boolean = tunnelActive
 
     private fun refreshStatus() {
+        if (!statusRefreshPending.compareAndSet(false, true)) {
+            statusRefreshAgain.set(true)
+            return
+        }
         scope.launch {
-            val s = runCatching { engine?.status() }.getOrNull()
-            _status.value = s
+            try {
+                do {
+                    statusRefreshAgain.set(false)
+                    delay(50)
+                    val s = runCatching { engine?.status() }.getOrNull()
+                    _status.value = s
+                } while (statusRefreshAgain.getAndSet(false))
+            } finally {
+                statusRefreshPending.set(false)
+                if (statusRefreshAgain.getAndSet(false)) refreshStatus()
+            }
         }
     }
 

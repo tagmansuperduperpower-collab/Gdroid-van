@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.SystemClock
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +46,7 @@ class NetworkMonitor(
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var debounceJob: Job? = null
+    private var lastTriggerMs = 0L
 
     private var defaultCb: ConnectivityManager.NetworkCallback? = null
     private var internetCb: ConnectivityManager.NetworkCallback? = null
@@ -127,9 +129,17 @@ class NetworkMonitor(
     /** Debounce: one settle window per burst of transitions. The default callback
      * also fires once on registration — the delay absorbs that startup call. */
     private fun trigger() {
+        val now = SystemClock.elapsedRealtime()
+        val sinceLast = now - lastTriggerMs
+        if (lastTriggerMs == 0L || sinceLast >= DEBOUNCE_MS) {
+            lastTriggerMs = now
+            onNetworkChanged()
+            return
+        }
         debounceJob?.cancel()
         debounceJob = scope.launch {
-            delay(DEBOUNCE_MS)
+            delay((DEBOUNCE_MS - sinceLast).coerceAtLeast(1L))
+            lastTriggerMs = SystemClock.elapsedRealtime()
             onNetworkChanged()
         }
     }
@@ -192,7 +202,7 @@ class NetworkMonitor(
 
     private companion object {
         const val TAG = "NetworkMonitor"
-        const val DEBOUNCE_MS = 1_500L
+        const val DEBOUNCE_MS = 400L
 
         /** Transports whose presence/absence is a real path change worth reacting to.
          * TRANSPORT_VPN is intentionally absent: our own tunnel is filtered above,

@@ -1,6 +1,8 @@
 package io.github.steeb_k.nullgate.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.animation.animateContentSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
@@ -28,7 +31,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -45,6 +47,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.runtime.collectAsState
 import io.github.steeb_k.nullgate.engine.EngineHolder
 import kotlinx.coroutines.launch
@@ -186,27 +193,35 @@ private fun NetworkBody(
     onApprove: (EngineHolder.PendingJoin) -> Unit,
     onDeny: (EngineHolder.PendingJoin) -> Unit,
 ) {
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        item {
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 12.dp),
+        contentPadding = PaddingValues(bottom = 24.dp),
+    ) {
+        item(key = "header", contentType = "header") {
             HeaderCard(status, needsConsent, onEnableRouting, onToggleOnline)
         }
         // Only admins act on join requests; Peers never see the approval cards
         // (mirrors the desktop GUI, which hides the join-requests area for Peers).
         if (status.selfRole != "peer") {
-            items(pendingJoins, key = { it.nodeId }) { pj ->
-                JoinRequestCard(pj, onApprove = { onApprove(pj) }, onDeny = { onDeny(pj) })
+            items(pendingJoins, key = { it.nodeId }, contentType = { "join" }) { pj ->
+                JoinRequestCard(
+                    pj,
+                    onApprove = { onApprove(pj) },
+                    onDeny = { onDeny(pj) },
+                    modifier = Modifier.animateItem(),
+                )
             }
         }
-        item {
+        item(key = "members-label", contentType = "label") {
             Text(
                 "Members (${status.members.size})",
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.padding(12.dp),
             )
         }
-        items(status.members, key = { it.nodeId }) { m ->
-            MemberRow(m, onClick = { onMember(m) })
-            HorizontalDivider()
+        items(status.members, key = { it.nodeId }, contentType = { "member" }) { m ->
+            MemberRow(m, onClick = { onMember(m) }, modifier = Modifier.animateItem())
+            HorizontalDivider(modifier = Modifier.animateItem())
         }
     }
 }
@@ -218,7 +233,7 @@ private fun HeaderCard(
     onEnableRouting: () -> Unit,
     onToggleOnline: (Boolean) -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 12.dp).animateContentSize()) {
         Column(Modifier.padding(16.dp)) {
             Text(status.name, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.size(4.dp))
@@ -242,10 +257,16 @@ private fun HeaderCard(
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
-            if (status.online && !status.routing) {
-                Spacer(Modifier.size(8.dp))
-                OutlinedButton(onClick = onEnableRouting) {
-                    Text(if (needsConsent) "Enable routing (grant VPN)" else "Enable routing")
+            AnimatedVisibility(
+                visible = status.online && !status.routing,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically(),
+            ) {
+                Column {
+                    Spacer(Modifier.size(8.dp))
+                    OutlinedButton(onClick = onEnableRouting) {
+                        Text(if (needsConsent) "Enable routing (grant VPN)" else "Enable routing")
+                    }
                 }
             }
         }
@@ -277,8 +298,9 @@ private fun JoinRequestCard(
     pj: EngineHolder.PendingJoin,
     onApprove: () -> Unit,
     onDeny: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+    Card(modifier.fillMaxWidth().padding(vertical = 6.dp).animateContentSize()) {
         Column(Modifier.padding(16.dp)) {
             Text("Join request: ${pj.hostname}", style = MaterialTheme.typography.titleSmall)
             Text(
@@ -303,39 +325,40 @@ private fun JoinRequestCard(
 }
 
 @Composable
-private fun MemberRow(m: MemberView, onClick: () -> Unit) {
+private fun MemberRow(m: MemberView, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val title = remember(m.label, m.hostname, m.nodeId, m.isSelf) {
+        buildString {
+            append(m.label ?: m.hostname ?: m.nodeId.take(10))
+            if (m.isSelf) append(" (you)")
+        }
+    }
+    val subtitle = remember(m.virtualIp, m.role, m.location, m.accessDisabled) {
+        listOfNotNull(
+            m.virtualIp,
+            m.role.takeIf { it.isNotEmpty() },
+            m.location,
+            if (m.accessDisabled) "remote access off" else null,
+        ).joinToString(" · ")
+    }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
+        modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier.size(10.dp).clip(CircleShape)
-                .then(Modifier),
+                .background(if (m.online) Color(0xFF2E9E44) else Color(0xFF9AA0A6)),
         ) {
-            Surface(
-                color = if (m.online) Color(0xFF2E9E44) else Color(0xFF9AA0A6),
-                shape = CircleShape,
-                modifier = Modifier.size(10.dp),
-            ) {}
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                buildString {
-                    append(m.label ?: m.hostname ?: m.nodeId.take(10))
-                    if (m.isSelf) append(" (you)")
-                },
+                title,
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                listOfNotNull(
-                    m.virtualIp,
-                    m.role.takeIf { it.isNotEmpty() },
-                    m.location,
-                    if (m.accessDisabled) "remote access off" else null,
-                ).joinToString(" · "),
+                subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
