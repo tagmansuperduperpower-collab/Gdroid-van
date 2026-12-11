@@ -31,8 +31,19 @@ android {
         // scheme is MAJOR*10000 + MINOR*100 + PATCH (0.2.0 -> 200, 0.2.1 -> 201), so it
         // stays monotonic and decodable. A stale versionCode blocks in-place updates.
         // See docs/releasing.md + docs/android-packaging.md.
-        versionCode = 701
-        versionName = "0.7.1"
+        versionCode = 10000
+        versionName = "1.0.0"
+    }
+
+    // Publish two installable APKs: arm64-v8a for modern phones and
+    // armeabi-v7a for older 32-bit phones.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
+        }
     }
 
     signingConfigs {

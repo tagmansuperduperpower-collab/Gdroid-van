@@ -5,6 +5,15 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-11
+
+### Added
+- First Gdroid van release by Sham, forked from Nullgate for Android.
+- Separate APKs for modern 64-bit phones (`arm64-v8a`) and older 32-bit phones
+  (`armeabi-v7a`).
+- Initial Gdroid van roadmap covering Bot Gdroid van, profiles, friends, P2P
+  multiplayer, and an on/off ping optimisation switch.
+
 ### Added
 - **Native Linux packages, with updates.** Every release now also carries a `.deb` (Debian 13+,
   Ubuntu 24.04+), an `.rpm` (Fedora 40+, openSUSE Tumbleweed) and an Arch package, and all three
