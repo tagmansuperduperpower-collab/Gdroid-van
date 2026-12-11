@@ -198,6 +198,16 @@ object EngineHolder {
         try {
             engine = MobileEngine.init(data, name, listener)
             _running.value = true
+            // Re-announce the persisted profile after every engine restart. The
+            // profile is local state, while gossip sender state is recreated with
+            // the engine; without this handshake peers could keep an empty/stale
+            // profile until the user opened the editor and pressed Save again.
+            scope.launch {
+                delay(350)
+                if (runCatching { engine?.status() }.getOrNull() != null) {
+                    publishSharedProfile(activeProfile.value)
+                }
+            }
             // The engine boots at its Interactive (3s) pace, and the screen receiver
             // only sees *transitions* — so a service started with the screen already
             // off (boot via Always-on VPN, an overnight START_STICKY restart) used to
@@ -415,13 +425,14 @@ object EngineHolder {
 
     suspend fun createNetwork(name: String): String = io {
         userWantsOnline = true
-        requireEngine().createNetwork(name)
+        requireEngine().createNetwork(name).also { publishSharedProfile(activeProfile.value) }
     }
 
     suspend fun joinNetwork(ticket: String) = io {
         userWantsOnline = true
         _joinSas.value = null
         requireEngine().joinNetwork(ticket)
+        publishSharedProfile(activeProfile.value)
     }
 
     suspend fun leaveNetwork() = io {

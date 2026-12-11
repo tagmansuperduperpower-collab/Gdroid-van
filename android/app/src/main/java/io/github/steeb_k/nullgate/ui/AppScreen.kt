@@ -4,9 +4,12 @@ import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,7 +41,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -144,8 +146,24 @@ fun AppScreen(onScanTicket: ((String?) -> Unit) -> Unit, onEnableRouting: () -> 
             Text(if (status.online) "ONLINE" else "OFFLINE", color = if (status.online) Color(0xFF63F5B0) else Color(0xFFFF879F), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
         }
         Spacer(Modifier.height(18.dp)); Text("${status.members.size} devices  ·  ${status.selfIp ?: "No virtual IP"}", color = Color(0xFFC4CCEF), style = MaterialTheme.typography.bodyMedium)
-        Row(verticalAlignment = Alignment.CenterVertically) { Text("Connection", color = Color.White, modifier = Modifier.weight(1f)); Switch(status.online, onToggle) }
+        AnimatedPowerToggle(online = status.online, onToggle = onToggle)
         AnimatedVisibility(status.online && !status.routing, enter = fadeIn(), exit = fadeOut()) { OutlinedButton(onClick = onEnableRouting, modifier = Modifier.fillMaxWidth()) { Text(if (needsConsent) "Enable routing · grant VPN" else "Enable routing") } }
+    }
+}
+
+@Composable
+private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
+    val track by animateColorAsState(if (online) Color(0xFF216C79) else Color(0xFF292D4D), animationSpec = androidx.compose.animation.core.tween(420), label = "power-track")
+    val knob by animateColorAsState(if (online) Cyan else Color(0xFF9AA3C7), animationSpec = androidx.compose.animation.core.tween(420), label = "power-knob")
+    val offset by animateDpAsState(if (online) 28.dp else 4.dp, animationSpec = spring(dampingRatio = .72f, stiffness = 550f), label = "power-knob-position")
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { onToggle(!online) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Connection", color = Color.White, style = MaterialTheme.typography.labelLarge)
+            AnimatedContent(online, label = "power-label") { active -> Text(if (active) "Broadcasting securely" else "Paused for this device", color = if (active) Color(0xFF63F5B0) else Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall) }
+        }
+        Box(Modifier.size(56.dp, 32.dp).clip(RoundedCornerShape(20.dp)).background(track)) {
+            Box(Modifier.padding(start = offset).size(24.dp).clip(CircleShape).background(knob))
+        }
     }
 }
 

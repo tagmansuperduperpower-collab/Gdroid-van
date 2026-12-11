@@ -1,3 +1,9 @@
+## 1.6.0
+
+- Rebuilt the Compose interface around horizontal floating navigation and animated controls.
+- Added smooth online/offline power transitions with spring motion and broadcast state labels.
+- Fixed profile announcements after engine restart, network creation and ticket join so peers receive the active profile reliably.
+
 ## 1.5.0
 
 - Modern translucent Compose dashboard with centered horizontal navigation.
