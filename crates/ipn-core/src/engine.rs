@@ -302,6 +302,8 @@ pub struct MemberView {
     #[serde(default)]
     pub profile_name: Option<String>,
     #[serde(default)]
+    pub profile_bio: Option<String>,
+    #[serde(default)]
     pub profile_avatar: Option<Vec<u8>>,
 }
 
@@ -455,7 +457,7 @@ struct Inner {
     /// This client's **local** free-text notes about other members, keyed by
     /// NodeId hex. Never broadcast — purely local, like nicknames.
     notes: StdRwLock<HashMap<String, String>>,
-    shared_profile: StdRwLock<Option<(String, String, Option<Vec<u8>>)>>,
+    shared_profile: StdRwLock<Option<(String, String, String, Option<Vec<u8>>)>>,
     profile_revision: AtomicU64,
     data_dir: PathBuf,
     state: Mutex<State>,
@@ -1676,14 +1678,16 @@ impl Engine {
     /// to the same name.
     /// Publish this device's authenticated shared profile to current network members.
     /// Host/Guest is derived from network lifecycle and cannot be selected by the UI.
-    pub async fn set_shared_profile(&self, display_name: String, avatar: Option<Vec<u8>>) -> Result<()> {
+    pub async fn set_shared_profile(&self, display_name: String, bio: String, avatar: Option<Vec<u8>>) -> Result<()> {
         let name = display_name.trim().to_string();
         if name.is_empty() || name.chars().count() > MAX_PROFILE_NAME { bail!("profile name must be 1..32 characters"); }
+        if bio.chars().count() > crate::presence::MAX_PROFILE_BIO { bail!("profile bio is limited to 120 characters"); }
         if avatar.as_ref().is_some_and(|a| a.len() > MAX_PROFILE_AVATAR_BYTES) { bail!("profile picture is limited to 16 KiB"); }
         let (net_id, kind, sender) = { let st = self.inner.state.lock().await; let cfg = st.config.as_ref().context("no network")?; (cfg.secret().network_id(), if cfg.originator_secret.is_some() { "host".to_string() } else { "guest".to_string() }, st.gossip_sender.clone()) };
+        let bio = bio.trim().to_string();
         let revision = self.inner.profile_revision.fetch_add(1, Ordering::SeqCst) + 1;
-        *self.inner.shared_profile.write().unwrap() = Some((kind.clone(), name.clone(), avatar.clone()));
-        if let Some(sender) = sender { let p = Profile::signed(net_id, &self.inner.device_key, kind, name, avatar, revision, now_ms()); let mut buf = Vec::new(); ciborium::into_writer(&GossipMsg::Profile(p), &mut buf).expect("serialize profile"); sender.broadcast(Bytes::from(buf)).await?; }
+        *self.inner.shared_profile.write().unwrap() = Some((kind.clone(), name.clone(), bio.clone(), avatar.clone()));
+        if let Some(sender) = sender { let p = Profile::signed(net_id, &self.inner.device_key, kind, name, bio, avatar, revision, now_ms()); let mut buf = Vec::new(); ciborium::into_writer(&GossipMsg::Profile(p), &mut buf).expect("serialize profile"); sender.broadcast(Bytes::from(buf)).await?; }
         let _ = self.inner.events.send(EngineEvent::Changed); Ok(())
     }
 
@@ -1824,6 +1828,7 @@ impl Engine {
                 hidden,
                 profile_kind: if is_self { Some(if is_orig { "host".into() } else { "guest".into() }) } else { ps.and_then(|p| p.profile_kind.clone()) },
                 profile_name: if is_self { None } else { ps.and_then(|p| p.profile_name.clone()) },
+                profile_bio: if is_self { None } else { ps.and_then(|p| p.profile_bio.clone()) },
                 profile_avatar: if is_self { None } else { ps.and_then(|p| p.profile_avatar.clone()) },
                 node_id: node_hex,
             });
@@ -2047,7 +2052,7 @@ async fn activate(inner: &Arc<Inner>, cfg: StoredConfig) -> Result<()> {
                             let lifecycle_kind_ok = if p.node_id == originator_id { p.kind == "host" } else { p.kind == "guest" };
                             if allowed && lifecycle_kind_ok {
                                 let mut st = ti.state.lock().await;
-                                let changed = st.presence.record_profile(p.node_id, p.kind, p.display_name, p.avatar, p.revision);
+                                let changed = st.presence.record_profile(p.node_id, p.kind, p.display_name, p.bio, p.avatar, p.revision);
                                 drop(st);
                                 if changed { let _ = ti.events.send(EngineEvent::Changed); }
                             }
@@ -2452,10 +2457,10 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
             let _ = sender.broadcast(Bytes::from(buf)).await;
         }
         let shared_profile = inner.shared_profile.read().unwrap().clone();
-        if let Some((kind, name, avatar)) = shared_profile {
+        if let Some((kind, name, bio, avatar)) = shared_profile {
             let rev = inner.profile_revision.load(Ordering::Relaxed);
             if rev > 0 && (due_presence || now_coarse % 60_000 < 3_000) {
-                let profile = Profile::signed(cfg.secret().network_id(), &inner.device_key, kind, name, avatar, rev, now_ms());
+                let profile = Profile::signed(cfg.secret().network_id(), &inner.device_key, kind, name, bio, avatar, rev, now_ms());
                 let mut buf = Vec::new(); let _ = ciborium::into_writer(&GossipMsg::Profile(profile), &mut buf);
                 if buf.len() <= 20 * 1024 { let _ = sender.broadcast(Bytes::from(buf)).await; }
             }

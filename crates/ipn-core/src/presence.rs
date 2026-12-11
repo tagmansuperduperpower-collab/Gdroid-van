@@ -21,6 +21,7 @@ use crate::roster::Id;
 const DOMAIN: &str = "ipn-presence-v1";
 const PROFILE_DOMAIN: &str = "ipn-profile-v1";
 pub const MAX_PROFILE_NAME: usize = 32;
+pub const MAX_PROFILE_BIO: usize = 120;
 pub const MAX_PROFILE_AVATAR_BYTES: usize = 16 * 1024;
 
 /// A signed, low-frequency profile update. The avatar is a bounded thumbnail so
@@ -34,6 +35,8 @@ pub struct Profile {
     pub kind: String,
     pub display_name: String,
     #[serde(default)]
+    pub bio: String,
+    #[serde(default)]
     pub avatar: Option<Vec<u8>>,
     pub revision: u64,
     pub ts: u64,
@@ -41,27 +44,28 @@ pub struct Profile {
 }
 
 impl Profile {
-    pub fn signed(network_id: Id, key: &SigningKey, kind: String, display_name: String, avatar: Option<Vec<u8>>, revision: u64, ts: u64) -> Self {
+    pub fn signed(network_id: Id, key: &SigningKey, kind: String, display_name: String, bio: String, avatar: Option<Vec<u8>>, revision: u64, ts: u64) -> Self {
         let node_id = key.verifying_key().to_bytes();
-        let sig = key.sign(&profile_signing_bytes(&network_id, &node_id, &kind, &display_name, &avatar, revision, ts));
-        Self { network_id, node_id, kind, display_name, avatar, revision, ts, signature: sig.to_bytes().to_vec() }
+        let sig = key.sign(&profile_signing_bytes(&network_id, &node_id, &kind, &display_name, &bio, &avatar, revision, ts));
+        Self { network_id, node_id, kind, display_name, bio, avatar, revision, ts, signature: sig.to_bytes().to_vec() }
     }
 
     pub fn verify(&self, network_id: &Id) -> bool {
         if &self.network_id != network_id || self.revision == 0 || self.display_name.trim().is_empty()
             || self.display_name.chars().count() > MAX_PROFILE_NAME
+            || self.bio.chars().count() > MAX_PROFILE_BIO
             || !matches!(self.kind.as_str(), "host" | "guest")
             || self.avatar.as_ref().is_some_and(|a| a.len() > MAX_PROFILE_AVATAR_BYTES) { return false; }
         let Ok(sig): Result<[u8; 64], _> = self.signature.as_slice().try_into() else { return false; };
         let Ok(vk) = VerifyingKey::from_bytes(&self.node_id) else { return false; };
-        vk.verify_strict(&profile_signing_bytes(&self.network_id, &self.node_id, &self.kind, &self.display_name, &self.avatar, self.revision, self.ts), &Signature::from_bytes(&sig)).is_ok()
+        vk.verify_strict(&profile_signing_bytes(&self.network_id, &self.node_id, &self.kind, &self.display_name, &self.bio, &self.avatar, self.revision, self.ts), &Signature::from_bytes(&sig)).is_ok()
     }
 }
 
-fn profile_signing_bytes(network_id: &Id, node_id: &Id, kind: &str, display_name: &str, avatar: &Option<Vec<u8>>, revision: u64, ts: u64) -> Vec<u8> {
-    #[derive(Serialize)] struct View<'a> { domain: &'static str, network_id: &'a Id, node_id: &'a Id, kind: &'a str, display_name: &'a str, avatar: &'a Option<Vec<u8>>, revision: u64, ts: u64 }
+fn profile_signing_bytes(network_id: &Id, node_id: &Id, kind: &str, display_name: &str, bio: &str, avatar: &Option<Vec<u8>>, revision: u64, ts: u64) -> Vec<u8> {
+    #[derive(Serialize)] struct View<'a> { domain: &'static str, network_id: &'a Id, node_id: &'a Id, kind: &'a str, display_name: &'a str, bio: &'a str, avatar: &'a Option<Vec<u8>>, revision: u64, ts: u64 }
     let mut buf = Vec::new();
-    ciborium::into_writer(&View { domain: PROFILE_DOMAIN, network_id, node_id, kind, display_name, avatar, revision, ts }, &mut buf).expect("serialize profile view");
+    ciborium::into_writer(&View { domain: PROFILE_DOMAIN, network_id, node_id, kind, display_name, bio, avatar, revision, ts }, &mut buf).expect("serialize profile view");
     buf
 }
 
@@ -286,6 +290,7 @@ pub struct PeerStatus {
     pub online: bool,
     pub profile_kind: Option<String>,
     pub profile_name: Option<String>,
+    pub profile_bio: Option<String>,
     pub profile_avatar: Option<Vec<u8>>,
     pub profile_revision: u64,
 }
@@ -395,12 +400,12 @@ impl PresenceTracker {
         changed
     }
 
-    pub fn record_profile(&mut self, node_id: Id, kind: String, display_name: String, avatar: Option<Vec<u8>>, revision: u64) -> bool {
-        if revision == 0 || display_name.trim().is_empty() || display_name.chars().count() > MAX_PROFILE_NAME || !matches!(kind.as_str(), "host" | "guest") || avatar.as_ref().is_some_and(|a| a.len() > MAX_PROFILE_AVATAR_BYTES) { return false; }
+    pub fn record_profile(&mut self, node_id: Id, kind: String, display_name: String, bio: String, avatar: Option<Vec<u8>>, revision: u64) -> bool {
+        if revision == 0 || display_name.trim().is_empty() || display_name.chars().count() > MAX_PROFILE_NAME || bio.chars().count() > MAX_PROFILE_BIO || !matches!(kind.as_str(), "host" | "guest") || avatar.as_ref().is_some_and(|a| a.len() > MAX_PROFILE_AVATAR_BYTES) { return false; }
         let e = self.peers.entry(node_id).or_default();
         if revision <= e.profile_revision { return false; }
-        let changed = e.profile_kind.as_deref() != Some(kind.as_str()) || e.profile_name.as_deref() != Some(display_name.as_str()) || e.profile_avatar != avatar;
-        e.profile_kind = Some(kind); e.profile_name = Some(display_name); e.profile_avatar = avatar; e.profile_revision = revision; changed
+        let changed = e.profile_kind.as_deref() != Some(kind.as_str()) || e.profile_name.as_deref() != Some(display_name.as_str()) || e.profile_bio.as_deref() != Some(bio.as_str()) || e.profile_avatar != avatar;
+        e.profile_kind = Some(kind); e.profile_name = Some(display_name); e.profile_bio = Some(bio); e.profile_avatar = avatar; e.profile_revision = revision; changed
     }
 
     pub fn get(&self, node_id: &Id) -> Option<&PeerStatus> {
@@ -532,18 +537,23 @@ mod profile_tests {
     #[test]
     fn profile_signs_and_rejects_tampering() {
         let net = [7u8; 32];
-        let mut p = Profile::signed(net, &key(1), "guest".into(), "Sham".into(), Some(vec![1, 2, 3]), 1, 10);
+        let mut p = Profile::signed(net, &key(1), "guest".into(), "Sham".into(), "Bio".into(), Some(vec![1, 2, 3]), 1, 10);
         assert!(p.verify(&net));
         p.display_name = "forged".into();
+        assert!(!p.verify(&net));
+        let mut p = Profile::signed(net, &key(1), "guest".into(), "Sham".into(), "Bio".into(), None, 1, 10);
+        p.bio = "forged bio".into();
         assert!(!p.verify(&net));
     }
 
     #[test]
     fn profile_bounds_are_enforced() {
         let net = [7u8; 32];
-        let p = Profile::signed(net, &key(1), "guest".into(), "x".repeat(MAX_PROFILE_NAME + 1), None, 1, 10);
+        let p = Profile::signed(net, &key(1), "guest".into(), "x".repeat(MAX_PROFILE_NAME + 1), "".into(), None, 1, 10);
         assert!(!p.verify(&net));
-        let p = Profile::signed(net, &key(1), "guest".into(), "ok".into(), Some(vec![0; MAX_PROFILE_AVATAR_BYTES + 1]), 1, 10);
+        let p = Profile::signed(net, &key(1), "guest".into(), "ok".into(), "".into(), Some(vec![0; MAX_PROFILE_AVATAR_BYTES + 1]), 1, 10);
+        assert!(!p.verify(&net));
+        let p = Profile::signed(net, &key(1), "guest".into(), "ok".into(), "x".repeat(MAX_PROFILE_BIO + 1), None, 1, 10);
         assert!(!p.verify(&net));
     }
 
@@ -551,8 +561,18 @@ mod profile_tests {
     fn profile_revision_is_monotonic() {
         let mut t = PresenceTracker::default();
         let id = key(2).verifying_key().to_bytes();
-        assert!(t.record_profile(id, "guest".into(), "new".into(), None, 2));
-        assert!(!t.record_profile(id, "guest".into(), "old".into(), None, 1));
+        assert!(t.record_profile(id, "guest".into(), "new".into(), "bio".into(), None, 2));
+        assert!(!t.record_profile(id, "guest".into(), "old".into(), "bio".into(), None, 1));
         assert_eq!(t.get(&id).unwrap().profile_name.as_deref(), Some("new"));
+    }
+
+    #[test]
+    fn old_profile_payload_defaults_bio_to_empty() {
+        let net = [9u8; 32];
+        let profile = Profile::signed(net, &key(3), "guest".into(), "Legacy".into(), "".into(), None, 1, 10);
+        let mut value = serde_json::to_value(profile).unwrap();
+        value.as_object_mut().unwrap().remove("bio");
+        let decoded: Profile = serde_json::from_value(value).unwrap();
+        assert_eq!(decoded.bio, "");
     }
 }

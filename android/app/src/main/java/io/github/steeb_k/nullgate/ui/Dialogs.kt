@@ -1,6 +1,9 @@
 package io.github.steeb_k.nullgate.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,6 +17,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.util.Base64
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -144,7 +150,7 @@ private fun ProfilesDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                     ) {
-                        Text(profile.emoji.ifBlank { "●" }, style = MaterialTheme.typography.titleLarge)
+                        ProfileThumb(profile.avatarBase64)
                         Column(Modifier.weight(1f)) {
                             Text(profile.displayName.ifBlank { "Unnamed profile" }, style = MaterialTheme.typography.bodyLarge)
                             Text(profile.kind.label + if (profile.id == activeId) " · Active" else "",
@@ -172,17 +178,27 @@ private fun ProfileEditDialog(profileId: String?, onDismiss: () -> Unit) {
     val profiles by EngineHolder.profiles.collectAsState()
     val current = profiles.firstOrNull { it.id == profileId }
     var displayName by remember(profileId, current) { mutableStateOf(current?.displayName.orEmpty()) }
-    var emoji by remember(profileId, current) { mutableStateOf(current?.emoji.orEmpty()) }
     var bio by remember(profileId, current) { mutableStateOf(current?.bio.orEmpty()) }
     var kind by remember(profileId, current) { mutableStateOf(if (EngineHolder.status.value?.isOriginator == true) ProfileKind.HOST else ProfileKind.GUEST) }
     var avatarBase64 by remember(profileId, current) { mutableStateOf(current?.avatarBase64) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) runCatching { context.contentResolver.openInputStream(uri)?.use { input ->
-            val raw = input.readBytes()
-            if (raw.size <= 16 * 1024) avatarBase64 = Base64.encodeToString(raw, Base64.NO_WRAP)
-        } }
+        if (uri != null) runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val source = BitmapFactory.decodeStream(input) ?: return@use
+                val edge = maxOf(source.width, source.height)
+                val scaled = if (edge > 512) {
+                    val ratio = 512f / edge
+                    Bitmap.createScaledBitmap(source, (source.width * ratio).toInt().coerceAtLeast(1), (source.height * ratio).toInt().coerceAtLeast(1), true)
+                } else source
+                val out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
+                val bytes = out.toByteArray()
+                if (bytes.size <= 16 * 1024) avatarBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                if (scaled !== source) scaled.recycle()
+                source.recycle()
+            }
+        }
     }
-    val icons = listOf("●", "◆", "★", "✦", "◇")
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (profileId == null) "Add profile" else "Edit profile") },
@@ -197,21 +213,33 @@ private fun ProfileEditDialog(profileId: String?, onDismiss: () -> Unit) {
                     TextButton(onClick = { picker.launch("image/*") }) { Text(if (avatarBase64 == null) "Choose image" else "Change image") }
                     if (avatarBase64 != null) TextButton(onClick = { avatarBase64 = null }) { Text("Remove") }
                 }
-                Text("Icon", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    icons.forEach { icon -> TextButton(onClick = { emoji = icon }) { Text(icon, style = MaterialTheme.typography.titleLarge) } }
-                }
                 OutlinedTextField(value = bio, onValueChange = { bio = it.take(120) }, label = { Text("Short bio") }, minLines = 2, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                EngineHolder.saveProfile(context, LocalProfile(id = profileId.orEmpty(), displayName = displayName, kind = kind, emoji = emoji, bio = bio, avatarBase64 = avatarBase64))
+                EngineHolder.saveProfile(context, LocalProfile(id = profileId.orEmpty(), displayName = displayName, kind = kind, bio = bio, avatarBase64 = avatarBase64))
                 onDismiss()
             }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun ProfileThumb(encoded: String?) {
+    val bitmap = remember(encoded) {
+        encoded?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() }
+            ?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    }
+    androidx.compose.foundation.layout.Box(
+        Modifier.size(40.dp).clip(androidx.compose.foundation.shape.CircleShape)
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFF65E7FF), androidx.compose.ui.graphics.Color(0xFFB78CFF)))),
+        contentAlignment = androidx.compose.ui.Alignment.Center,
+    ) {
+        if (bitmap != null) Image(bitmap, "Profile picture", Modifier.fillMaxSize())
+        else Text("?", color = androidx.compose.ui.graphics.Color(0xFF080B20), style = MaterialTheme.typography.titleMedium)
+    }
 }
 
 @Composable

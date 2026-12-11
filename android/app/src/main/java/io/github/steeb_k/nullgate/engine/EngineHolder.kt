@@ -487,7 +487,7 @@ object EngineHolder {
     private fun publishSharedProfile(profile: LocalProfile) {
         scope.launch {
             val bytes = profile.avatarBase64?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() }
-            runCatching { requireEngine().setSharedProfile(profile.displayName, bytes) }
+            runCatching { requireEngine().setSharedProfile(profile.displayName, profile.bio, bytes) }
                 .onFailure { emit(it.message ?: "Could not publish profile") }
         }
     }

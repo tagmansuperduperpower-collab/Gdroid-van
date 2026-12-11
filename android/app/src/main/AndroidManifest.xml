@@ -12,6 +12,10 @@
     <!-- Camera: scan a join-ticket QR from another device. Optional — the ticket
          can still be pasted/typed if there's no camera. -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Gallery profile images are selected through the system picker; this permission
+         is retained for devices that expose the media library directly. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Foreground service hosting the engine + the VPN tunnel. A VpnService that

@@ -1,3 +1,9 @@
+## 1.5.0
+
+- Modern translucent Compose dashboard with centered horizontal navigation.
+- Signed shared profiles now include short bios and gallery-compressed profile pictures.
+- Added unknown-profile avatar fallback and member profile cards.
+
 # Changelog
 
 ## [1.4.0] - 2026-12-12

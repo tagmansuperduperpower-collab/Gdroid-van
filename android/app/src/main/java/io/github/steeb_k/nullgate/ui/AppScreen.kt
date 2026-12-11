@@ -1,43 +1,48 @@
 package io.github.steeb_k.nullgate.ui
 
 import android.graphics.BitmapFactory
-import androidx.compose.ui.graphics.asImageBitmap
-
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.animation.animateContentSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,434 +51,141 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.runtime.collectAsState
 import io.github.steeb_k.nullgate.engine.EngineHolder
+import io.github.steeb_k.nullgate.engine.LocalProfile
 import kotlinx.coroutines.launch
 import uniffi.ipn_mobile.MemberView
 import uniffi.ipn_mobile.NetworkStatus
 
-/**
- * The single top-level screen. It renders the current [NetworkStatus] (header +
- * member list), pending join approvals, and routes every administrative action
- * through dialogs (see Dialogs.kt). All engine calls run off the main thread via
- * [EngineHolder]; failures surface as snackbars.
- *
- * @param onScanTicket launches the QR scanner; the callback receives the scanned
- *   ticket text (or null if cancelled).
- * @param onEnableRouting triggers the system VPN consent flow so routing can come up.
- */
-@OptIn(ExperimentalMaterial3Api::class)
+private val Night = Color(0xFF080B20)
+private val Glass = Color(0xFF151A3A)
+private val Cyan = Color(0xFF65E7FF)
+private val Violet = Color(0xFFB78CFF)
+
 @Composable
-fun AppScreen(
-    onScanTicket: ((String?) -> Unit) -> Unit,
-    onEnableRouting: () -> Unit,
-) {
+fun AppScreen(onScanTicket: ((String?) -> Unit) -> Unit, onEnableRouting: () -> Unit) {
     val status by EngineHolder.status.collectAsState()
     val pendingJoins by EngineHolder.pendingJoins.collectAsState()
     val joinSas by EngineHolder.joinSas.collectAsState()
     val needsConsent by EngineHolder.needsVpnConsent.collectAsState()
     val profile by EngineHolder.activeProfile.collectAsState()
-
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val runAction: (suspend () -> Unit) -> Unit = { block ->
-        scope.launch {
-            runCatching { block() }.onFailure { snackbar.showSnackbar(it.message ?: "Error") }
-        }
-    }
-
-    // Surface engine-side messages (errors / hints) as snackbars.
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        EngineHolder.toasts.collect { snackbar.showSnackbar(it) }
-    }
-
+    var tab by remember { mutableStateOf(0) }
     var dialog by remember { mutableStateOf<Dialog?>(null) }
-    var menuOpen by remember { mutableStateOf(false) }
-
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                title = { Text("Gdroid van") },
-                actions = {
-                    // Shown even with no network: relay settings are device-level,
-                    // and a token-gated relay may be what this device needs in
-                    // order to reach the network it is about to join.
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "Menu")
-                    }
-                    NetworkMenu(
-                        expanded = menuOpen,
-                        status = status,
-                        onDismiss = { menuOpen = false },
-                        onAction = { dialog = it; menuOpen = false },
-                    )
-                },
-            )
-        },
-    ) { pad ->
-        Box(Modifier.fillMaxSize().padding(pad)) {
-            val st = status
-            if (st == null) {
-                NoNetwork(
-                    onCreate = { dialog = Dialog.CreateNetwork },
-                    onJoin = { dialog = Dialog.Join },
-                )
-            } else {
-                NetworkBody(
-                    status = st,
-                    profile = profile,
-                    pendingJoins = pendingJoins,
-                    needsConsent = needsConsent,
-                    onEnableRouting = onEnableRouting,
-                    onToggleOnline = { online -> runAction { EngineHolder.setOnline(online) } },
-                    onMember = { dialog = Dialog.MemberDetail(it) },
-                    onApprove = { pj -> runAction { EngineHolder.approveJoin(pj.nodeId) } },
-                    onDeny = { pj -> runAction { EngineHolder.denyJoin(pj.nodeId) } },
-                )
-            }
-
-            // While *we* are joining, the engine emits the SAS before the other side
-            // approves — but the network isn't active yet (status is null), so show
-            // it as a top-level overlay rather than inside the (absent) member list.
-            joinSas?.let { sas ->
-                JoinSasDialog(sas = sas, onDismiss = { EngineHolder.clearJoinSas() })
-            }
-        }
+    val runAction: (suspend () -> Unit) -> Unit = { action ->
+        scope.launch { runCatching { action() }.onFailure { snackbar.showSnackbar(it.message ?: "Action failed") } }
     }
+    LaunchedEffect(Unit) { EngineHolder.toasts.collect { snackbar.showSnackbar(it) } }
 
-    // Render whichever dialog is active.
-    AppDialogs(
-        dialog = dialog,
-        status = status,
-        onDismiss = { dialog = null },
-        onScanTicket = onScanTicket,
-        run = runAction,
-        snackbar = snackbar,
-        open = { dialog = it },
-    )
-}
-
-@Composable
-private fun NoNetwork(onCreate: () -> Unit, onJoin: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text("Welcome to Gdroid van", style = MaterialTheme.typography.headlineSmall)
-        Spacer(Modifier.size(8.dp))
-        Text(
-            "Connect this device to your own private LAN over the internet — no server, " +
-                "no accounts. Create a new network, or join one with a ticket.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Spacer(Modifier.size(24.dp))
-        OutlinedButton(onClick = onCreate, modifier = Modifier.fillMaxWidth()) {
-            Text("Create a network")
-        }
-        Spacer(Modifier.size(12.dp))
-        OutlinedButton(onClick = onJoin, modifier = Modifier.fillMaxWidth()) {
-            Text("Join with a ticket")
-        }
-    }
-}
-
-@Composable
-private fun NetworkBody(
-    status: NetworkStatus,
-    profile: io.github.steeb_k.nullgate.engine.LocalProfile,
-    pendingJoins: List<EngineHolder.PendingJoin>,
-    needsConsent: Boolean,
-    onEnableRouting: () -> Unit,
-    onToggleOnline: (Boolean) -> Unit,
-    onMember: (MemberView) -> Unit,
-    onApprove: (EngineHolder.PendingJoin) -> Unit,
-    onDeny: (EngineHolder.PendingJoin) -> Unit,
-) {
-    LazyColumn(
-        Modifier.fillMaxSize().padding(horizontal = 12.dp),
-        contentPadding = PaddingValues(bottom = 24.dp),
-    ) {
-        item(key = "header", contentType = "header") {
-            HeaderCard(status, profile, needsConsent, onEnableRouting, onToggleOnline)
-        }
-        // Only admins act on join requests; Peers never see the approval cards
-        // (mirrors the desktop GUI, which hides the join-requests area for Peers).
-        if (status.selfRole != "peer") {
-            items(pendingJoins, key = { it.nodeId }, contentType = { "join" }) { pj ->
-                JoinRequestCard(
-                    pj,
-                    onApprove = { onApprove(pj) },
-                    onDeny = { onDeny(pj) },
-                    modifier = Modifier.animateItem(),
-                )
-            }
-        }
-        item(key = "members-label", contentType = "label") {
-            Text(
-                "Members (${status.members.size})",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(12.dp),
-            )
-        }
-        items(status.members, key = { it.nodeId }, contentType = { "member" }) { m ->
-            MemberRow(m, onClick = { onMember(m) }, modifier = Modifier.animateItem())
-            HorizontalDivider(modifier = Modifier.animateItem())
-        }
-    }
-}
-
-@Composable
-private fun HeaderCard(
-    status: NetworkStatus,
-    profile: io.github.steeb_k.nullgate.engine.LocalProfile,
-    needsConsent: Boolean,
-    onEnableRouting: () -> Unit,
-    onToggleOnline: (Boolean) -> Unit,
-) {
-    Card(Modifier.fillMaxWidth().padding(vertical = 12.dp).animateContentSize()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    profile.emoji.ifBlank { "●" },
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(status.name, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        profile.displayName.ifBlank { "Gdroid van device" } +
-                            " · " + profile.kind.label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            Spacer(Modifier.size(4.dp))
-            Text(
-                "You: ${status.selfIp ?: "—"} · ${status.selfRole}" +
-                    if (status.frozen) " · frozen" else "",
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-            )
-            status.homeRelay?.let {
-                Text("Relay: $it", style = MaterialTheme.typography.bodySmall)
-            }
-            Spacer(Modifier.size(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Connected", Modifier.width(110.dp))
-                Switch(checked = status.online, onCheckedChange = onToggleOnline)
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    if (status.routing) "Routing ✓"
-                    else if (status.online) "Routing off" else "Offline",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            AnimatedVisibility(
-                visible = status.online && !status.routing,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically(),
-            ) {
-                Column {
-                    Spacer(Modifier.size(8.dp))
-                    OutlinedButton(onClick = onEnableRouting) {
-                        Text(if (needsConsent) "Enable routing (grant VPN)" else "Enable routing")
+    Scaffold(containerColor = Night, snackbarHost = { SnackbarHost(snackbar) }) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad).background(Brush.verticalGradient(listOf(Night, Color(0xFF10133A))))) {
+            DashboardHeader(profile = profile, tab = tab, onTab = { tab = it }, onProfile = { dialog = Dialog.Profiles })
+            AnimatedContent(targetState = tab, label = "dashboard-tab") { selected ->
+                Box(Modifier.weight(1f)) {
+                    when (selected) {
+                        0 -> NetworkTab(status, profile, pendingJoins, needsConsent, onEnableRouting,
+                            onToggle = { runAction { EngineHolder.setOnline(it) } },
+                            onMember = { dialog = Dialog.MemberDetail(it) },
+                            onApprove = { runAction { EngineHolder.approveJoin(it.nodeId) } },
+                            onDeny = { runAction { EngineHolder.denyJoin(it.nodeId) } },
+                            onCreate = { dialog = Dialog.CreateNetwork }, onJoin = { dialog = Dialog.Join })
+                        1 -> MembersTab(status, onMember = { dialog = Dialog.MemberDetail(it) })
+                        else -> SettingsTab(status, onAction = { dialog = it })
                     }
                 }
             }
+            if (tab == 2) Text("This was made by sham and as the owner of the nullgate discord community server",
+                color = Color(0xFFAEB7DE), style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), maxLines = 2)
+        }
+    }
+    joinSas?.let { JoinSasDialog(it) { EngineHolder.clearJoinSas() } }
+    AppDialogs(dialog, status, { dialog = null }, onScanTicket, runAction, snackbar, { dialog = it })
+}
+
+@Composable private fun DashboardHeader(profile: LocalProfile, tab: Int, onTab: (Int) -> Unit, onProfile: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text("Gdroid van", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("PRIVATE P2P NETWORK", color = Cyan, style = MaterialTheme.typography.labelSmall) }
+        Avatar(profile.avatarBase64?.let { decodeAvatar(it) }, 42.dp, profile.displayName) { onProfile() }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
+        listOf("Network", "Members", "Settings").forEachIndexed { index, label ->
+            FilterChip(selected = tab == index, onClick = { onTab(index) }, label = { Text(label) }, modifier = Modifier.padding(horizontal = 4.dp))
         }
     }
 }
 
-@Composable
-private fun JoinSasDialog(sas: List<String>, onDismiss: () -> Unit) {
-    androidx.compose.material3.AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Verify these emojis") },
-        text = {
-            Column {
-                Text(sas.joinToString("  "), style = MaterialTheme.typography.headlineSmall)
-                Spacer(Modifier.size(8.dp))
-                Text(
-                    "You're joining. Confirm the approving device shows this same sequence " +
-                        "before they accept you.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+@Composable private fun NetworkTab(status: NetworkStatus?, profile: LocalProfile, pending: List<EngineHolder.PendingJoin>, needsConsent: Boolean, onEnableRouting: () -> Unit, onToggle: (Boolean) -> Unit, onMember: (MemberView) -> Unit, onApprove: (EngineHolder.PendingJoin) -> Unit, onDeny: (EngineHolder.PendingJoin) -> Unit, onCreate: () -> Unit, onJoin: () -> Unit) {
+    if (status == null) return NoNetwork(onCreate, onJoin)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { NetworkHero(status, profile, needsConsent, onEnableRouting, onToggle) }
+        if (status.selfRole != "peer" && pending.isNotEmpty()) item { pending.forEach { JoinRequestCard(it, { onApprove(it) }, { onDeny(it) }) } }
+        item { Text("Members on this network", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
+        items(status.members, key = { it.nodeId }) { MemberCard(it, onMember) }
+    }
+}
+
+@Composable private fun NetworkHero(status: NetworkStatus, profile: LocalProfile, needsConsent: Boolean, onEnableRouting: () -> Unit, onToggle: (Boolean) -> Unit) {
+    GlassCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(profile.avatarBase64?.let { decodeAvatar(it) }, 68.dp, profile.displayName)
+            Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) {
+                Text(status.name, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(profile.displayName.ifBlank { "Unnamed profile" }, color = Cyan, style = MaterialTheme.typography.titleMedium)
+                Text("${profile.kind.label}  ·  ${profile.bio.ifBlank { "No bio yet" }}", color = Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-        },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Got it") } },
-    )
+            Text(if (status.online) "ONLINE" else "OFFLINE", color = if (status.online) Color(0xFF63F5B0) else Color(0xFFFF879F), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(18.dp)); Text("${status.members.size} devices  ·  ${status.selfIp ?: "No virtual IP"}", color = Color(0xFFC4CCEF), style = MaterialTheme.typography.bodyMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) { Text("Connection", color = Color.White, modifier = Modifier.weight(1f)); Switch(status.online, onToggle) }
+        AnimatedVisibility(status.online && !status.routing, enter = fadeIn(), exit = fadeOut()) { OutlinedButton(onClick = onEnableRouting, modifier = Modifier.fillMaxWidth()) { Text(if (needsConsent) "Enable routing · grant VPN" else "Enable routing") } }
+    }
 }
 
-@Composable
-private fun JoinRequestCard(
-    pj: EngineHolder.PendingJoin,
-    onApprove: () -> Unit,
-    onDeny: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(modifier.fillMaxWidth().padding(vertical = 6.dp).animateContentSize()) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Join request: ${pj.hostname}", style = MaterialTheme.typography.titleSmall)
-            Text(
-                pj.nodeId.take(16) + "…",
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-            )
-            Spacer(Modifier.size(8.dp))
-            Text(pj.sas.joinToString("  "), style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.size(8.dp))
-            Text(
-                "Approve only if these emojis match the joining device's screen.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Spacer(Modifier.size(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onApprove) { Text("Approve") }
-                OutlinedButton(onClick = onDeny) { Text("Deny") }
+@Composable private fun MembersTab(status: NetworkStatus?, onMember: (MemberView) -> Unit) {
+    if (status == null) return EmptyState("Join a network to see the member gallery")
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { item { Text("Network members", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }; items(status.members, key = { it.nodeId }) { MemberCard(it, onMember) } }
+}
+
+@Composable private fun MemberCard(m: MemberView, onMember: (MemberView) -> Unit) {
+    GlassCard(Modifier.fillMaxWidth().clickable { onMember(m) }) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(m.profileAvatar?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }, 52.dp, m.profileName ?: m.label ?: "?")
+            Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) {
+                Text((m.profileName ?: m.label ?: m.hostname ?: m.nodeId.take(10)) + if (m.isSelf) "  (you)" else "", color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(m.profileKind?.replaceFirstChar { it.uppercase() }, m.virtualIp, m.role.takeIf { it.isNotBlank() }).joinToString("  ·  "), color = Cyan, style = MaterialTheme.typography.labelSmall)
+                Text(m.profileBio.orEmpty().ifBlank { "No bio shared" }, color = Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+            Text(if (m.online) "●" else "○", color = if (m.online) Color(0xFF63F5B0) else Color(0xFF7780A8))
         }
     }
 }
 
-@Composable
-private fun MemberRow(m: MemberView, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val title = remember(m.label, m.hostname, m.nodeId, m.isSelf) {
-        buildString {
-            append(m.profileName ?: m.label ?: m.hostname ?: m.nodeId.take(10))
-            if (m.isSelf) append(" (you)")
-        }
-    }
-    val subtitle = remember(m.virtualIp, m.role, m.profileKind, m.location, m.accessDisabled) {
-        listOfNotNull(
-            m.virtualIp,
-            m.profileKind?.replaceFirstChar { it.uppercase() },
-            m.role.takeIf { it.isNotEmpty() },
-            m.location,
-            if (m.accessDisabled) "remote access off" else null,
-        ).joinToString(" · ")
-    }
-    Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val avatar = remember(m.profileAvatar) {
-            m.profileAvatar?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
-        }
-        if (avatar != null) {
-            androidx.compose.foundation.Image(avatar, contentDescription = "Profile picture", modifier = Modifier.size(36.dp).clip(CircleShape))
-        } else {
-            Box(Modifier.size(10.dp).clip(CircleShape)
-                .background(if (m.online) Color(0xFF2E9E44) else Color(0xFF9AA0A6))) { }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        m.direct?.let {
-            Text(if (it) "direct" else "relay", style = MaterialTheme.typography.labelSmall)
-        }
+@Composable private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Text("Control center", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Spacer(Modifier.height(6.dp)) }
+        item { SettingButton("Profiles", "Edit picture, nickname and short bio") { onAction(Dialog.Profiles) } }
+        item { SettingButton("Network settings", "Rename, freeze, tickets and administration") { onAction(Dialog.Settings) } }
+        item { SettingButton("Activity log", "Review authenticated network events") { onAction(Dialog.AuditLog) } }
+        item { SettingButton("Relay servers", "Configure device-level relay fallback") { onAction(Dialog.Relays) } }
+        if (status != null) item { SettingButton("Leave network", "Disconnect this device from the current network") { onAction(Dialog.Leave) } }
     }
 }
 
-/**
- * Overflow menu of network-wide actions, gated by the viewer's role so Peers and
- * Controllers only see what they can actually do — mirroring the desktop GUI
- * (`ipn-gui/src/main.rs`). Peer: view-only tier (Activity log, Leave). Controller:
- * also Peer ticket, Settings, Rename. Originator: everything. The engine enforces
- * the same rules server-side; this just avoids offering actions it would reject.
- *
- * With no network yet (`status == null`) only the device-level entries show —
- * relay servers, which may be exactly what this device needs configured *before*
- * it can reach the network it is about to join.
- */
-@Composable
-private fun NetworkMenu(
-    expanded: Boolean,
-    status: NetworkStatus?,
-    onDismiss: () -> Unit,
-    onAction: (Dialog) -> Unit,
-) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
-        DropdownMenuItem(
-            text = { Text("Profiles") },
-            onClick = { onAction(Dialog.Profiles) },
-        )
-        if (status == null) {
-            DropdownMenuItem(
-                text = { Text("Relay servers") },
-                onClick = { onAction(Dialog.Relays) },
-            )
-            return@DropdownMenu
-        }
+@Composable private fun SettingButton(title: String, detail: String, onClick: () -> Unit) { GlassCard(Modifier.fillMaxWidth().clickable(onClick = onClick)) { Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium); Text(detail, color = Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall) } }
+@Composable private fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) { Card(modifier.animateContentSize(), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Glass.copy(alpha = .88f)), elevation = CardDefaults.cardElevation(defaultElevation = 8.dp), content = { Column(Modifier.padding(18.dp), content = content) }) }
+@Composable private fun Avatar(bitmap: androidx.compose.ui.graphics.ImageBitmap?, size: androidx.compose.ui.unit.Dp, label: String, onClick: (() -> Unit)? = null) { Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(Cyan.copy(alpha = .75f), Violet.copy(alpha = .8f)))).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier), contentAlignment = Alignment.Center) { if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize()) else Text(label.firstOrNull()?.uppercase() ?: "?", color = Night, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) } }
+@Composable private fun EmptyState(text: String) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(text, color = Color(0xFFB8C0E5), modifier = Modifier.padding(30.dp)) } }
+@Composable private fun NoNetwork(onCreate: () -> Unit, onJoin: () -> Unit) { Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) { Text("Your private network", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text("Create a P2P network or join one with a ticket.", color = Color(0xFFB8C0E5), modifier = Modifier.padding(vertical = 12.dp)); Button(onClick = onCreate, Modifier.fillMaxWidth()) { Text("Create network") }; Spacer(Modifier.height(10.dp)); OutlinedButton(onClick = onJoin, Modifier.fillMaxWidth()) { Text("Join with ticket") } } }
 
-        val isPeer = status.selfRole == "peer"
-        val isOriginator = status.isOriginator
-        // Peer-level tickets & self-device settings: Controllers and the originator only.
-        if (!isPeer) {
-            DropdownMenuItem(text = { Text("Join ticket") }, onClick = { onAction(Dialog.PeerTicket) })
-        }
-        if (isOriginator) {
-            DropdownMenuItem(
-                text = { Text("Controller ticket") },
-                onClick = { onAction(Dialog.ControllerTicket) },
-            )
-        }
-        DropdownMenuItem(text = { Text("Activity log") }, onClick = { onAction(Dialog.AuditLog) })
-        if (!isPeer) {
-            DropdownMenuItem(text = { Text("Settings") }, onClick = { onAction(Dialog.Settings) })
-        }
-        // Device-level, so every tier gets it (a Peer runs its own relay config too).
-        DropdownMenuItem(text = { Text("Relay servers") }, onClick = { onAction(Dialog.Relays) })
-        // Network administration: rename is Controller+; the rest are originator-only.
-        // The whole block is Controller+, so its leading divider rides on `!isPeer`.
-        if (!isPeer) {
-            HorizontalDivider()
-            DropdownMenuItem(text = { Text("Rename network") }, onClick = { onAction(Dialog.Rename) })
-            if (isOriginator) {
-                DropdownMenuItem(
-                    text = { Text(if (status.frozen) "Unfreeze network" else "Freeze network") },
-                    onClick = { onAction(Dialog.ToggleFreeze) },
-                )
-                DropdownMenuItem(
-                    text = { Text("Originator key") },
-                    onClick = { onAction(Dialog.OriginatorKey) },
-                )
-                DropdownMenuItem(text = { Text("Rotate network") }, onClick = { onAction(Dialog.Rotate) })
-                DropdownMenuItem(text = { Text("Delete network") }, onClick = { onAction(Dialog.Delete) })
-            }
-        }
-        HorizontalDivider()
-        // Restoring originator control is a recovery action for anyone holding the master
-        // key who isn't the originator here — Peers included, mirroring the desktop GUI.
-        if (!isOriginator) {
-            DropdownMenuItem(
-                text = { Text("Restore originator access") },
-                onClick = { onAction(Dialog.RestoreOriginator) },
-            )
-        }
-        DropdownMenuItem(text = { Text("Leave network") }, onClick = { onAction(Dialog.Leave) })
-    }
-}
+@Composable private fun JoinRequestCard(pj: EngineHolder.PendingJoin, onApprove: () -> Unit, onDeny: () -> Unit) { GlassCard(Modifier.fillMaxWidth()) { Text("Join request", color = Violet, style = MaterialTheme.typography.labelSmall); Text(pj.hostname, color = Color.White, style = MaterialTheme.typography.titleMedium); Text(pj.nodeId.take(16) + "…", color = Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall); Text(pj.sas.joinToString("  "), color = Cyan, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp)); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Button(onClick = onApprove, Modifier.weight(1f)) { Text("Approve") }; OutlinedButton(onClick = onDeny, Modifier.weight(1f)) { Text("Deny") } } } }
+@Composable private fun JoinSasDialog(sas: List<String>, onDismiss: () -> Unit) { androidx.compose.material3.AlertDialog(onDismissRequest = onDismiss, title = { Text("Verify join request") }, text = { Text(sas.joinToString("  ")) }, confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Got it") } }) }
+
+private fun decodeAvatar(encoded: String): androidx.compose.ui.graphics.ImageBitmap? = runCatching { android.util.Base64.decode(encoded, android.util.Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }.getOrNull()
