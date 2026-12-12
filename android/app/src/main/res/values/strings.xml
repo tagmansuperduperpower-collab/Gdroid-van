@@ -1,5 +1,7 @@
 <resources>
-    <string name="app_name">Gdroid van</string>
+    <!-- GVAN is the short launcher/OS label; the in-app header keeps the full name. -->
+    <string name="app_name">GVAN</string>
+    <string name="app_description">Gdroid van — private authenticated P2P network for Android devices.</string>
     <string name="notif_channel_net">Network service</string>
-    <string name="notif_title">Gdroid van is running</string>
+    <string name="notif_title">GVAN is running</string>
 </resources>

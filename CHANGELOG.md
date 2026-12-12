@@ -1,3 +1,10 @@
+## 1.7.0
+
+- Fixed the Sham/Nullgate community credit so it remains visible below every main dashboard tab.
+- Kept the full **Gdroid van** name inside the app while using the short **GVAN** label outside the APK.
+- Added immersive fullscreen behavior for the Android phone interface, with transient system bars available by swipe.
+- Restored the Android application description and release description for v1.7.0.
+
 ## 1.6.0
 
 - Rebuilt the Compose interface around horizontal floating navigation and animated controls.

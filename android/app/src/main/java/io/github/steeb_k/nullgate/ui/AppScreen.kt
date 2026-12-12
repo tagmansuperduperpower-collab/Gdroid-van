@@ -103,7 +103,7 @@ fun AppScreen(onScanTicket: ((String?) -> Unit) -> Unit, onEnableRouting: () -> 
                     }
                 }
             }
-            if (tab == 2) Text("This was made by sham and as the owner of the nullgate discord community server",
+            Text("This was made by sham and as the owner of the nullgate discord community server",
                 color = Color(0xFFAEB7DE), style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), maxLines = 2)
         }
