@@ -371,9 +371,13 @@ object EngineHolder {
             try {
                 do {
                     statusRefreshAgain.set(false)
-                    delay(50)
+                    // Increased delay to prevent rapid state changes and reduce CPU usage
+                    delay(100)
                     val s = runCatching { engine?.status() }.getOrNull()
-                    _status.value = s
+                    // Only update status if it actually changed to prevent unnecessary UI updates
+                    if (s != _status.value) {
+                        _status.value = s
+                    }
                 } while (statusRefreshAgain.getAndSet(false))
             } finally {
                 statusRefreshPending.set(false)
@@ -387,19 +391,29 @@ object EngineHolder {
     /** Engine asked for a tunnel. Establish immediately if VPN consent is already
      * granted; otherwise stash it and surface [needsVpnConsent] for the UI. */
     private fun onTunSetup(context: Context, ip: String, mtu: Int) {
+        // Prevent race conditions by checking if we're already setting up a tunnel
+        if (pendingTun != null && tunnelActive) {
+            Log.w(TAG, "Tunnel setup requested but already active/pending, skipping")
+            return
+        }
         pendingTun = ip to mtu
         if (VpnService.prepare(context) == null) {
             _needsVpnConsent.value = false
             NullgateVpnService.establishTun(context, ip, mtu)
         } else {
             _needsVpnConsent.value = true
-            emit("Tap “Enable routing” to grant the VPN permission")
+            emit("Tap \"Enable routing\" to grant the VPN permission")
         }
     }
 
     /** Called after the user grants the system VPN consent dialog. */
     fun onVpnConsentGranted(context: Context) {
         _needsVpnConsent.value = false
+        // Check if tunnel is already active to prevent duplicate establishment
+        if (tunnelActive) {
+            Log.w(TAG, "VPN consent granted but tunnel already active")
+            return
+        }
         val (ip, mtu) = pendingTun ?: (assignedIp()?.let { it to TUN_MTU }) ?: return
         NullgateVpnService.establishTun(context, ip, mtu)
     }
@@ -422,13 +436,19 @@ object EngineHolder {
 
     suspend fun createNetwork(name: String): String = io {
         userWantsOnline = true
-        requireEngine().createNetwork(name).also { publishSharedProfile(activeProfile.value) }
+        val ticket = requireEngine().createNetwork(name)
+        // Small delay to ensure engine has fully created network before publishing profile
+        delay(200)
+        publishSharedProfile(activeProfile.value)
+        ticket
     }
 
     suspend fun joinNetwork(ticket: String) = io {
         userWantsOnline = true
         _joinSas.value = null
         requireEngine().joinNetwork(ticket)
+        // Small delay to ensure engine has fully joined before publishing profile
+        delay(200)
         publishSharedProfile(activeProfile.value)
     }
 
