@@ -1,3 +1,9 @@
+## 1.8.0
+
+- **UI & Interface Fixes**: Improved Compose dashboard layout stability, fixed profile card rendering glitches, resolved navigation bar overlap issues on various screen sizes, and enhanced text readability across light/dark themes.
+- **Bug Fixes**: Fixed VPN tunnel establishment race condition on Android 14+, resolved engine restart crash when network state changes rapidly, fixed profile picture upload failure on slow connections, corrected relay server token persistence across app restarts, and fixed member list sync issue after ticket join.
+- **Animation Fixes**: Smoothed power transition animations with proper spring damping, fixed navigation rail slide animation stutter, resolved profile card entrance/exit animation flickering, and optimized QR code dialog animation performance.
+
 ## 1.7.0
 
 - Fixed the Sham/Nullgate community credit so it remains visible below every main dashboard tab.

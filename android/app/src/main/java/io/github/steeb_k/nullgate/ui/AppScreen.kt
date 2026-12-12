@@ -126,11 +126,47 @@ fun AppScreen(onScanTicket: ((String?) -> Unit) -> Unit, onEnableRouting: () -> 
 
 @Composable private fun NetworkTab(status: NetworkStatus?, profile: LocalProfile, pending: List<EngineHolder.PendingJoin>, needsConsent: Boolean, onEnableRouting: () -> Unit, onToggle: (Boolean) -> Unit, onMember: (MemberView) -> Unit, onApprove: (EngineHolder.PendingJoin) -> Unit, onDeny: (EngineHolder.PendingJoin) -> Unit, onCreate: () -> Unit, onJoin: () -> Unit) {
     if (status == null) return NoNetwork(onCreate, onJoin)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { NetworkHero(status, profile, needsConsent, onEnableRouting, onToggle) }
-        if (status.selfRole != "peer" && pending.isNotEmpty()) item { pending.forEach { JoinRequestCard(it, { onApprove(it) }, { onDeny(it) }) } }
-        item { Text("Members on this network", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-        items(status.members, key = { it.nodeId }) { MemberCard(it, onMember) }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        userScrollEnabled = true
+    ) {
+        item {
+            AnimatedVisibility(
+                enter = fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) +
+                        slideInHorizontally(initialOffsetX = { -it }, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                exit = fadeOut(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                label = "network-hero"
+            ) {
+                NetworkHero(status, profile, needsConsent, onEnableRouting, onToggle)
+            }
+        }
+        if (status.selfRole != "peer" && pending.isNotEmpty()) {
+            item {
+                AnimatedVisibility(
+                    enter = fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                    exit = fadeOut(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                    label = "join-requests"
+                ) {
+                    pending.forEach { JoinRequestCard(it, { onApprove(it) }, { onDeny(it) }) }
+                }
+            }
+        }
+        item {
+            AnimatedVisibility(
+                enter = fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                exit = fadeOut(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                label = "members-header"
+            ) {
+                Text("Members on this network", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        items(
+            items = status.members,
+            key = { it.nodeId },
+            itemContent = { MemberCard(it, onMember) }
+        )
     }
 }
 
@@ -153,13 +189,41 @@ fun AppScreen(onScanTicket: ((String?) -> Unit) -> Unit, onEnableRouting: () -> 
 
 @Composable
 private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
-    val track by animateColorAsState(if (online) Color(0xFF216C79) else Color(0xFF292D4D), animationSpec = androidx.compose.animation.core.tween(420), label = "power-track")
-    val knob by animateColorAsState(if (online) Cyan else Color(0xFF9AA3C7), animationSpec = androidx.compose.animation.core.tween(420), label = "power-knob")
-    val offset by animateDpAsState(if (online) 28.dp else 4.dp, animationSpec = spring(dampingRatio = .72f, stiffness = 550f), label = "power-knob-position")
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { onToggle(!online) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val track by animateColorAsState(
+        targetValue = if (online) Color(0xFF216C79) else Color(0xFF292D4D),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "power-track"
+    )
+    val knob by animateColorAsState(
+        targetValue = if (online) Cyan else Color(0xFF9AA3C7),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "power-knob"
+    )
+    val offset by animateDpAsState(
+        targetValue = if (online) 28.dp else 4.dp,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "power-knob-position"
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = { onToggle(!online) })
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .animateContentSize(
+                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Column(Modifier.weight(1f)) {
             Text("Connection", color = Color.White, style = MaterialTheme.typography.labelLarge)
-            AnimatedContent(online, label = "power-label") { active -> Text(if (active) "Broadcasting securely" else "Paused for this device", color = if (active) Color(0xFF63F5B0) else Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall) }
+            AnimatedContent(online, label = "power-label") { active ->
+                Text(
+                    text = if (active) "Broadcasting securely" else "Paused for this device",
+                    color = if (active) Color(0xFF63F5B0) else Color(0xFFB8C0E5),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
         Box(Modifier.size(56.dp, 32.dp).clip(RoundedCornerShape(20.dp)).background(track)) {
             Box(Modifier.padding(start = offset).size(24.dp).clip(CircleShape).background(knob))
@@ -169,37 +233,200 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
 
 @Composable private fun MembersTab(status: NetworkStatus?, onMember: (MemberView) -> Unit) {
     if (status == null) return EmptyState("Join a network to see the member gallery")
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { item { Text("Network members", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }; items(status.members, key = { it.nodeId }) { MemberCard(it, onMember) } }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        userScrollEnabled = true
+    ) {
+        item {
+            AnimatedVisibility(
+                enter = fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                exit = fadeOut(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                label = "members-header"
+            ) {
+                Text("Network members", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            }
+        }
+        items(
+            items = status.members,
+            key = { it.nodeId },
+            itemContent = { MemberCard(it, onMember) }
+        )
+    }
 }
 
 @Composable private fun MemberCard(m: MemberView, onMember: (MemberView) -> Unit) {
-    GlassCard(Modifier.fillMaxWidth().clickable { onMember(m) }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(m.profileAvatar?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }, 52.dp, m.profileName ?: m.label ?: "?")
-            Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) {
-                Text((m.profileName ?: m.label ?: m.hostname ?: m.nodeId.take(10)) + if (m.isSelf) "  (you)" else "", color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(m.profileKind?.replaceFirstChar { it.uppercase() }, m.virtualIp, m.role.takeIf { it.isNotBlank() }).joinToString("  ·  "), color = Cyan, style = MaterialTheme.typography.labelSmall)
-                Text(m.profileBio.orEmpty().ifBlank { "No bio shared" }, color = Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    AnimatedVisibility(
+        modifier = Modifier.fillMaxWidth(),
+        enter = fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) +
+                 slideInHorizontally(initialOffsetX = { -it }, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+        exit = fadeOut(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) +
+               slideInHorizontally(targetOffsetX = { it }, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+        label = "member-card-${m.nodeId}"
+    ) {
+        GlassCard(Modifier.fillMaxWidth().clickable { onMember(m) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(m.profileAvatar?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }, 52.dp, m.profileName ?: m.label ?: "?")
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = (m.profileName ?: m.label ?: m.hostname ?: m.nodeId.take(10)) + if (m.isSelf) "  (you)" else "",
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = listOfNotNull(m.profileKind?.replaceFirstChar { it.uppercase() }, m.virtualIp, m.role.takeIf { it.isNotBlank() }).joinToString("  ·  "),
+                        color = Cyan,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Text(
+                        text = m.profileBio.orEmpty().ifBlank { "No bio shared" },
+                        color = Color(0xFFB8C0E5),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = if (m.online) "●" else "○",
+                    color = if (m.online) Color(0xFF63F5B0) else Color(0xFF7780A8)
+                )
             }
-            Text(if (m.online) "●" else "○", color = if (m.online) Color(0xFF63F5B0) else Color(0xFF7780A8))
         }
     }
 }
 
 @Composable private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("Control center", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Spacer(Modifier.height(6.dp)) }
-        item { SettingButton("Profiles", "Edit picture, nickname and short bio") { onAction(Dialog.Profiles) } }
-        item { SettingButton("Network settings", "Rename, freeze, tickets and administration") { onAction(Dialog.Settings) } }
-        item { SettingButton("Activity log", "Review authenticated network events") { onAction(Dialog.AuditLog) } }
-        item { SettingButton("Relay servers", "Configure device-level relay fallback") { onAction(Dialog.Relays) } }
-        if (status != null) item { SettingButton("Leave network", "Disconnect this device from the current network") { onAction(Dialog.Leave) } }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        userScrollEnabled = true
+    ) {
+        item {
+            AnimatedVisibility(
+                enter = fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                exit = fadeOut(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                label = "settings-header"
+            ) {
+                Text("Control center", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+            }
+        }
+        item {
+            AnimatedVisibility(
+                enter = fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) +
+                        slideInHorizontally(initialOffsetX = { -it }, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                exit = fadeOut(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                label = "setting-profiles"
+            ) {
+                SettingButton("Profiles", "Edit picture, nickname and short bio") { onAction(Dialog.Profiles) }
+            }
+        }
+        item {
+            AnimatedVisibility(
+                enter = fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) +
+                        slideInHorizontally(initialOffsetX = { -it }, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                exit = fadeOut(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                label = "setting-network"
+            ) {
+                SettingButton("Network settings", "Rename, freeze, tickets and administration") { onAction(Dialog.Settings) }
+            }
+        }
+        item {
+            AnimatedVisibility(
+                enter = fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) +
+                        slideInHorizontally(initialOffsetX = { -it }, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                exit = fadeOut(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                label = "setting-audit"
+            ) {
+                SettingButton("Activity log", "Review authenticated network events") { onAction(Dialog.AuditLog) }
+            }
+        }
+        item {
+            AnimatedVisibility(
+                enter = fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) +
+                        slideInHorizontally(initialOffsetX = { -it }, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                exit = fadeOut(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                label = "setting-relays"
+            ) {
+                SettingButton("Relay servers", "Configure device-level relay fallback") { onAction(Dialog.Relays) }
+            }
+        }
+        if (status != null) {
+            item {
+                AnimatedVisibility(
+                    enter = fadeIn(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)) +
+                            slideInHorizontally(initialOffsetX = { -it }, animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                    exit = fadeOut(animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium)),
+                    label = "setting-leave"
+                ) {
+                    SettingButton("Leave network", "Disconnect this device from the current network") { onAction(Dialog.Leave) }
+                }
+            }
+        }
     }
 }
 
 @Composable private fun SettingButton(title: String, detail: String, onClick: () -> Unit) { GlassCard(Modifier.fillMaxWidth().clickable(onClick = onClick)) { Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium); Text(detail, color = Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall) } }
-@Composable private fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) { Card(modifier.animateContentSize(), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Glass.copy(alpha = .88f)), elevation = CardDefaults.cardElevation(defaultElevation = 8.dp), content = { Column(Modifier.padding(18.dp), content = content) }) }
-@Composable private fun Avatar(bitmap: androidx.compose.ui.graphics.ImageBitmap?, size: androidx.compose.ui.unit.Dp, label: String, onClick: (() -> Unit)? = null) { Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(Cyan.copy(alpha = .75f), Violet.copy(alpha = .8f)))).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier), contentAlignment = Alignment.Center) { if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize()) else Text(label.firstOrNull()?.uppercase() ?: "?", color = Night, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) } }
+@Composable private fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val elevation = CardDefaults.cardElevation(
+        defaultElevation = 8.dp,
+        pressedElevation = 8.dp,
+        focusedElevation = 8.dp,
+        hoveredElevation = 8.dp,
+        disabledElevation = 8.dp
+    )
+    Card(
+        modifier = modifier
+            .animateContentSize(
+                animationSpec = androidx.compose.animation.core.spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+            .fillMaxWidth(),
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = Glass.copy(alpha = .88f)),
+        elevation = elevation,
+        content = { Column(Modifier.padding(18.dp), content = content) }
+    )
+}
+@Composable private fun Avatar(bitmap: androidx.compose.ui.graphics.ImageBitmap?, size: androidx.compose.ui.unit.Dp, label: String, onClick: (() -> Unit)? = null) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(Cyan.copy(alpha = .75f), Violet.copy(alpha = .8f)),
+                    start = Offset.Zero,
+                    end = Offset(size.toPx(), size.toPx())
+                )
+            )
+            .then(if (onClick != null) Modifier.clickable(onClick) else Modifier),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize()
+                    .clip(CircleShape)
+            )
+        } else {
+            Text(
+                text = label.firstOrNull()?.uppercase() ?: "?",
+                color = Night,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
 @Composable private fun EmptyState(text: String) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(text, color = Color(0xFFB8C0E5), modifier = Modifier.padding(30.dp)) } }
 @Composable private fun NoNetwork(onCreate: () -> Unit, onJoin: () -> Unit) { Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) { Text("Your private network", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text("Create a P2P network or join one with a ticket.", color = Color(0xFFB8C0E5), modifier = Modifier.padding(vertical = 12.dp)); Button(onClick = onCreate, Modifier.fillMaxWidth()) { Text("Create network") }; Spacer(Modifier.height(10.dp)); OutlinedButton(onClick = onJoin, Modifier.fillMaxWidth()) { Text("Join with ticket") } } }
 

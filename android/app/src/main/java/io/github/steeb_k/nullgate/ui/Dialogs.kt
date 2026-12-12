@@ -126,7 +126,7 @@ fun AppDialogs(
             onDismiss = onDismiss,
         ) { run { EngineHolder.leaveNetwork() }; onDismiss() }
         Dialog.Profiles -> ProfilesDialog(onDismiss, onEdit = { onDismiss(); open(it) })
-        is Dialog.ProfileEdit -> ProfileEditDialog(dialog.profileId, onDismiss)
+        is Dialog.ProfileEdit -> ProfileEditDialog(dialog.profileId, onDismiss, snackbar)
         is Dialog.DeleteProfile -> DeleteProfileDialog(dialog.profileId, onDismiss)
         is Dialog.MemberDetail -> MemberDetailDialog(dialog.member, status, onDismiss, run)
     }
@@ -173,7 +173,7 @@ private fun ProfilesDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
 }
 
 @Composable
-private fun ProfileEditDialog(profileId: String?, onDismiss: () -> Unit) {
+private fun ProfileEditDialog(profileId: String?, onDismiss: () -> Unit, snackbar: androidx.compose.material3.SnackbarHostState) {
     val context = LocalContext.current
     val profiles by EngineHolder.profiles.collectAsState()
     val current = profiles.firstOrNull { it.id == profileId }
@@ -191,9 +191,34 @@ private fun ProfileEditDialog(profileId: String?, onDismiss: () -> Unit) {
                     Bitmap.createScaledBitmap(source, (source.width * ratio).toInt().coerceAtLeast(1), (source.height * ratio).toInt().coerceAtLeast(1), true)
                 } else source
                 val out = ByteArrayOutputStream()
-                scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
-                val bytes = out.toByteArray()
-                if (bytes.size <= 16 * 1024) avatarBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                // Try multiple compression qualities to ensure the image fits within 16KB
+                var quality = 82
+                var bytes = ByteArray(0)
+                while (quality >= 40) {
+                    out.reset()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                    bytes = out.toByteArray()
+                    if (bytes.size <= 16 * 1024) break
+                    quality -= 10
+                }
+                if (bytes.size <= 16 * 1024) {
+                    avatarBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                } else {
+                        // If still too large, try PNG with lower resolution
+                        val fallbackOut = ByteArrayOutputStream()
+                        val fallbackScaled = if (edge > 256) {
+                            val ratio = 256f / edge
+                            Bitmap.createScaledBitmap(source, (source.width * ratio).toInt().coerceAtLeast(1), (source.height * ratio).toInt().coerceAtLeast(1), true)
+                        } else scaled
+                        fallbackScaled.compress(Bitmap.CompressFormat.PNG, 100, fallbackOut)
+                        val fallbackBytes = fallbackOut.toByteArray()
+                        if (fallbackBytes.size <= 16 * 1024) {
+                            avatarBase64 = Base64.encodeToString(fallbackBytes, Base64.NO_WRAP)
+                        } else {
+                            scope.launch { snackbar.showSnackbar("Image too large; please choose a smaller image") }
+                        }
+                        if (fallbackScaled !== scaled) fallbackScaled.recycle()
+                    }
                 if (scaled !== source) scaled.recycle()
                 source.recycle()
             }
