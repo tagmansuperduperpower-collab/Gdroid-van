@@ -1,37 +1,38 @@
 package io.github.steeb_k.nullgate.ui
 
-import android.os.Build
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 
-private val LightColors = lightColorScheme(
-    primary = Color(0xFF3A5BA0),
-    secondary = Color(0xFF4F6076),
-)
-private val DarkColors = darkColorScheme(
-    primary = Color(0xFFAAC4FF),
-    secondary = Color(0xFFBBC7DB),
+private val NeuralDarkColors = darkColorScheme(
+    primary = Color(0xFF72E7FF),
+    onPrimary = Color(0xFF003640),
+    primaryContainer = Color(0xFF164D5A),
+    onPrimaryContainer = Color(0xFFB8F2FF),
+    secondary = Color(0xFFB99AFF),
+    onSecondary = Color(0xFF27124F),
+    secondaryContainer = Color(0xFF493375),
+    onSecondaryContainer = Color(0xFFE9DDFF),
+    tertiary = Color(0xFFFF8EC8),
+    onTertiary = Color(0xFF4A0029),
+    tertiaryContainer = Color(0xFF71104A),
+    onTertiaryContainer = Color(0xFFFFD9E9),
+    background = Color(0xFF070A18),
+    onBackground = Color(0xFFF5F5FF),
+    surface = Color(0xFF111832),
+    onSurface = Color(0xFFF5F5FF),
+    surfaceVariant = Color(0xFF28304D),
+    onSurfaceVariant = Color(0xFFABB8DD),
+    outline = Color(0xFF69759D),
 )
 
 @Composable
 fun NullgateTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val context = LocalContext.current
-    val colors = remember(dark, context) {
-        when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            dark -> DarkColors
-            else -> LightColors
-        }
-    }
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(
+        colorScheme = NeuralDarkColors,
+        typography = Typography(),
+        content = content,
+    )
 }

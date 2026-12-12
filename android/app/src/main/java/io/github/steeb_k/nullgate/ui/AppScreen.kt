@@ -3,16 +3,29 @@ package io.github.steeb_k.nullgate.ui
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,28 +36,42 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lan
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,25 +80,44 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import io.github.steeb_k.nullgate.engine.EngineHolder
 import io.github.steeb_k.nullgate.engine.LocalProfile
+import io.github.steeb_k.nullgate.engine.VoiceChat
 import kotlinx.coroutines.launch
 import uniffi.ipn_mobile.MemberView
 import uniffi.ipn_mobile.NetworkStatus
 
-private val Night = Color(0xFF080B20)
-private val Glass = Color(0xFF151A3A)
-private val Cyan = Color(0xFF65E7FF)
-private val Violet = Color(0xFFB78CFF)
+private val NeuralNight = Color(0xFF070A18)
+private val NeuralPanel = Color(0xFF111832)
+private val NeuralPanelBright = Color(0xFF182445)
+private val NeuralCyan = Color(0xFF72E7FF)
+private val NeuralViolet = Color(0xFFB99AFF)
+private val NeuralPink = Color(0xFFFF8EC8)
+private val NeuralText = Color(0xFFF5F5FF)
+private val NeuralMuted = Color(0xFFABB8DD)
+
+private data class NavDestination(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 @Composable
-fun AppScreen(onScanTicket: ((String?) -> Unit) -> Unit, onEnableRouting: () -> Unit) {
+fun AppScreen(
+    onScanTicket: ((String?) -> Unit) -> Unit,
+    onEnableRouting: () -> Unit,
+    onVoiceChat: () -> Unit,
+    onVoiceTest: () -> Unit,
+    incomingInvite: String? = null,
+    onInviteConsumed: () -> Unit = {},
+) {
     val status by EngineHolder.status.collectAsState()
     val pendingJoins by EngineHolder.pendingJoins.collectAsState()
     val joinSas by EngineHolder.joinSas.collectAsState()
@@ -81,129 +127,377 @@ fun AppScreen(onScanTicket: ((String?) -> Unit) -> Unit, onEnableRouting: () -> 
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(0) }
     var dialog by remember { mutableStateOf<Dialog?>(null) }
+    LaunchedEffect(incomingInvite) {
+        incomingInvite?.let {
+            dialog = Dialog.Join(it)
+            onInviteConsumed()
+        }
+    }
     val runAction: (suspend () -> Unit) -> Unit = { action ->
         scope.launch { runCatching { action() }.onFailure { snackbar.showSnackbar(it.message ?: "Action failed") } }
     }
     LaunchedEffect(Unit) { EngineHolder.toasts.collect { snackbar.showSnackbar(it) } }
 
-    Scaffold(containerColor = Night, snackbarHost = { SnackbarHost(snackbar) }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).background(Brush.verticalGradient(listOf(Night, Color(0xFF10133A))))) {
-            DashboardHeader(profile = profile, tab = tab, onTab = { tab = it }, onProfile = { dialog = Dialog.Profiles })
-            AnimatedContent(targetState = tab, label = "dashboard-tab") { selected ->
-                Box(Modifier.weight(1f)) {
+    val destinations = remember {
+        listOf(
+            NavDestination("Home", Icons.Default.Home),
+            NavDestination("Network", Icons.Default.Lan),
+            NavDestination("Members", Icons.Default.People),
+            NavDestination("Settings", Icons.Default.Tune),
+        )
+    }
+
+    Scaffold(
+        containerColor = NeuralNight,
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            NavigationBar(containerColor = NeuralPanel.copy(alpha = .96f), tonalElevation = 0.dp) {
+                destinations.forEachIndexed { index, destination ->
+                    NavigationBarItem(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        icon = { Icon(destination.icon, contentDescription = destination.label) },
+                        label = { Text(destination.label) },
+                    )
+                }
+            }
+        },
+    ) { pad ->
+        NeuralBackdrop(Modifier.fillMaxSize().padding(pad)) {
+            Column(Modifier.fillMaxSize()) {
+                NeuralHeader(profile, status, onProfile = { dialog = Dialog.Profile })
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        ((fadeIn(tween(220)) + scaleIn(initialScale = .94f) + slideInHorizontally { it / 7 }) togetherWith
+                            (fadeOut(tween(160)) + scaleOut(targetScale = .97f) + slideOutHorizontally { -it / 7 }))
+                            .using(SizeTransform(clip = false))
+                    },
+                    label = "fluid-dashboard-tab",
+                    modifier = Modifier
+                        .weight(1f)
+                        .pointerInput(tab) {
+                            var distance = 0f
+                            detectHorizontalDragGestures(
+                                onHorizontalDrag = { _, amount -> distance += amount },
+                                onDragEnd = {
+                                    if (abs(distance) > 72f) {
+                                        tab = (tab + if (distance < 0) 1 else -1).coerceIn(0, destinations.lastIndex)
+                                    }
+                                },
+                            )
+                        },
+                ) { selected ->
                     when (selected) {
-                        0 -> NetworkTab(status, profile, pendingJoins, needsConsent, onEnableRouting,
+                        0 -> HomeTab(
+                            status = status,
+                            profile = profile,
+                            onNetwork = { tab = 1 },
+                            onSettings = { tab = 3 },
+                            onProfile = { dialog = Dialog.Profile },
+                            onToggle = { runAction { EngineHolder.setOnline(it) } },
+                            onVoiceChat = onVoiceChat,
+                            onVoiceTest = onVoiceTest,
+                        )
+                        1 -> NetworkTab(
+                            status, profile, pendingJoins, needsConsent, onEnableRouting,
                             onToggle = { runAction { EngineHolder.setOnline(it) } },
                             onMember = { dialog = Dialog.MemberDetail(it) },
                             onApprove = { runAction { EngineHolder.approveJoin(it.nodeId) } },
                             onDeny = { runAction { EngineHolder.denyJoin(it.nodeId) } },
-                            onCreate = { dialog = Dialog.CreateNetwork }, onJoin = { dialog = Dialog.Join })
-                        1 -> MembersTab(status, onMember = { dialog = Dialog.MemberDetail(it) })
-                        else -> SettingsTab(status, onAction = { dialog = it })
+                            onCreate = { dialog = Dialog.CreateNetwork },
+                            onJoin = { dialog = Dialog.Join() },
+                            onAddFriend = { dialog = Dialog.FriendInvite },
+                        )
+                        2 -> MembersTab(status, onMember = { dialog = Dialog.MemberDetail(it) })
+                        else -> SettingsTab(status, onAction = { dialog = it }, onVoiceChat = onVoiceChat, onVoiceTest = onVoiceTest)
                     }
                 }
+                Text(
+                    "This was made by sham and as the owner of the nullgate discord community server",
+                    color = NeuralMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp),
+                    maxLines = 2,
+                )
             }
-            Text("This was made by sham and as the owner of the nullgate discord community server",
-                color = Color(0xFFAEB7DE), style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp), maxLines = 2)
         }
     }
     joinSas?.let { JoinSasDialog(it) { EngineHolder.clearJoinSas() } }
     AppDialogs(dialog, status, { dialog = null }, onScanTicket, runAction, snackbar, { dialog = it })
 }
 
-@Composable private fun DashboardHeader(profile: LocalProfile, tab: Int, onTab: (Int) -> Unit, onProfile: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { Text("Gdroid van", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); Text("PRIVATE P2P NETWORK", color = Cyan, style = MaterialTheme.typography.labelSmall) }
-        Avatar(profile.avatarBase64?.let { decodeAvatar(it) }, 42.dp, profile.displayName) { onProfile() }
+@Composable
+private fun NeuralBackdrop(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val transition = rememberInfiniteTransition(label = "neural-gradient")
+    val drift by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(9000), RepeatMode.Reverse),
+        label = "gradient-drift",
+    )
+    Box(
+        modifier
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(NeuralNight, Color(0xFF111A3B), Color(0xFF211536), NeuralNight),
+                    start = androidx.compose.ui.geometry.Offset(drift * 900f, 0f),
+                    end = androidx.compose.ui.geometry.Offset(900f - drift * 500f, 1500f),
+                )
+            )
+            .drawBehind {
+                drawRect(
+                    Brush.radialGradient(
+                        colors = listOf(NeuralCyan.copy(alpha = .10f), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(size.width * drift, size.height * .18f),
+                        radius = maxOf(size.width, size.height) * .72f,
+                    )
+                )
+            }
+            .graphicsLayer { alpha = .999f },
+    ) { Column(Modifier.fillMaxSize(), content = content) }
+}
+
+@Composable
+private fun NeuralHeader(profile: LocalProfile, status: NetworkStatus?, onProfile: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Gdroid van", color = NeuralText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(if (status?.online == true) "ONLINE" else "STANDBY", color = if (status?.online == true) NeuralCyan else NeuralMuted, style = MaterialTheme.typography.labelSmall)
+        }
+        Avatar(profile.avatarBase64?.let { decodeAvatar(it) }, 46.dp, profile.displayName, onProfile)
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center) {
-        listOf("Network", "Members", "Settings").forEachIndexed { index, label ->
-            FilterChip(selected = tab == index, onClick = { onTab(index) }, label = { Text(label) }, modifier = Modifier.padding(horizontal = 4.dp))
+}
+
+@Composable
+private fun HomeTab(status: NetworkStatus?, profile: LocalProfile, onNetwork: () -> Unit, onSettings: () -> Unit, onProfile: () -> Unit, onToggle: (Boolean) -> Unit, onVoiceChat: () -> Unit, onVoiceTest: () -> Unit) {
+    val voiceActive by VoiceChat.active.collectAsState()
+    val voiceTesting by VoiceChat.testing.collectAsState()
+    val listState = rememberLazyListState()
+    val scrollFraction by remember { derivedStateOf { ((listState.firstVisibleItemIndex * .38f) + listState.firstVisibleItemScrollOffset / 680f).coerceIn(0f, 1f) } }
+    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+        item {
+            NeuralHero(
+                title = if (status == null) "Build your private world" else status.name,
+                subtitle = if (status == null) "A calm command center for your P2P devices." else "${status.members.size} devices · ${status.selfIp ?: "IP pending"}",
+                online = status?.online == true,
+                onToggle = onToggle,
+                modifier = Modifier.graphicsLayer {
+                    translationY = -scrollFraction * 18.dp.toPx()
+                    scaleX = 1f - scrollFraction * .025f
+                    scaleY = 1f - scrollFraction * .025f
+                },
+            )
+        }
+        item { ExpressiveInputBar("Configure your private network", onClick = onSettings) }
+        item { VoiceChatCard(active = voiceActive, testing = voiceTesting, onClick = onVoiceChat, onTest = onVoiceTest) }
+        item { SectionLabel("Network overview") }
+        item { NetworkPreview(status, onNetwork) }
+        item { ProfileSummary(profile, onProfile) }
+    }
+}
+
+@Composable
+private fun VoiceChatCard(active: Boolean, testing: Boolean, onClick: () -> Unit, onTest: () -> Unit) {
+    val accent by animateColorAsState(if (active) Color(0xFF63F5B0) else NeuralPink, tween(420), label = "voice-accent")
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).animateContentSize(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = NeuralPanelBright.copy(alpha = .88f)),
+    ) {
+        Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(accent.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Mic, contentDescription = null, tint = accent)
+            }
+            Column(Modifier.weight(1f).padding(start = 13.dp)) {
+                Text("Voice chat", color = NeuralText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(if (active) "Microphone live · tap to mute" else "Talk with authenticated network members", color = NeuralMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            Text(if (active) "ON" else "OFF", color = accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        }
+        TextButton(onClick = onTest, modifier = Modifier.padding(start = 58.dp, bottom = 6.dp)) { Text(if (testing) "Testing…" else "Test voice chat") }
+    }
+}
+
+@Composable
+private fun NeuralHero(title: String, subtitle: String, online: Boolean, onToggle: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val glow by animateColorAsState(if (online) NeuralCyan.copy(alpha = .30f) else NeuralViolet.copy(alpha = .22f), tween(700), label = "hero-glow")
+    val corner by animateDpAsState(if (online) 34.dp else 24.dp, spring(dampingRatio = .78f, stiffness = 420f), label = "hero-morph")
+    Card(
+        modifier = modifier.fillMaxWidth().animateContentSize(animationSpec = spring(dampingRatio = .82f, stiffness = 360f)),
+        shape = RoundedCornerShape(corner),
+        colors = CardDefaults.cardColors(containerColor = NeuralPanel.copy(alpha = .92f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
+    ) {
+        Column(Modifier.background(Brush.linearGradient(listOf(glow, Color.Transparent))).padding(22.dp)) {
+            Text(if (online) "CONNECTED SPACE" else "PRIVATE NETWORK", color = if (online) NeuralCyan else NeuralViolet, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(7.dp))
+            Text(title, color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
+            Spacer(Modifier.height(18.dp))
+            AnimatedPowerToggle(online, onToggle)
         }
     }
 }
 
-@Composable private fun NetworkTab(status: NetworkStatus?, profile: LocalProfile, pending: List<EngineHolder.PendingJoin>, needsConsent: Boolean, onEnableRouting: () -> Unit, onToggle: (Boolean) -> Unit, onMember: (MemberView) -> Unit, onApprove: (EngineHolder.PendingJoin) -> Unit, onDeny: (EngineHolder.PendingJoin) -> Unit, onCreate: () -> Unit, onJoin: () -> Unit) {
-    if (status == null) return NoNetwork(onCreate, onJoin)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item { NetworkHero(status, profile, needsConsent, onEnableRouting, onToggle) }
-        if (status.selfRole != "peer" && pending.isNotEmpty()) item { pending.forEach { JoinRequestCard(it, { onApprove(it) }, { onDeny(it) }) } }
-        item { Text("Members on this network", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold) }
-        items(status.members, key = { it.nodeId }) { MemberCard(it, onMember) }
+@Composable
+private fun ExpressiveInputBar(label: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(22.dp)).background(NeuralPanelBright.copy(alpha = .82f)).clickable(onClick = onClick).padding(horizontal = 17.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Tune, contentDescription = null, tint = NeuralCyan, modifier = Modifier.size(20.dp))
+        Text(label, color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 11.dp).weight(1f))
+        Text("OPEN", color = NeuralPink, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
     }
 }
 
-@Composable private fun NetworkHero(status: NetworkStatus, profile: LocalProfile, needsConsent: Boolean, onEnableRouting: () -> Unit, onToggle: (Boolean) -> Unit) {
+@Composable private fun SectionLabel(text: String) { Text(text, color = NeuralText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+
+@Composable
+private fun NetworkPreview(status: NetworkStatus?, onClick: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick), shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = NeuralPanelBright.copy(alpha = .88f))) {
+        Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(56.dp).clip(RoundedCornerShape(18.dp)).background(Brush.linearGradient(listOf(NeuralCyan, NeuralViolet))), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Lan, contentDescription = null, tint = NeuralNight, modifier = Modifier.size(30.dp))
+            }
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text("Private network", color = NeuralText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(if (status == null) "Create or join an authenticated P2P network" else "Manage ${status.members.size} connected member profiles", color = NeuralMuted, style = MaterialTheme.typography.bodySmall)
+            }
+            Text("→", color = NeuralCyan, style = MaterialTheme.typography.headlineSmall)
+        }
+    }
+}
+
+@Composable
+private fun ProfileSummary(profile: LocalProfile, onClick: () -> Unit) {
+    GlassCard(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(profile.avatarBase64?.let { decodeAvatar(it) }, 50.dp, profile.displayName)
+            Column(Modifier.padding(start = 13.dp).weight(1f)) {
+                Text("Active identity", color = NeuralMuted, style = MaterialTheme.typography.labelSmall)
+                Text(profile.displayName.ifBlank { "Unnamed profile" }, color = NeuralText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(profile.bio.ifBlank { "Add a short bio to your network identity" }, color = NeuralMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Default.AccountCircle, contentDescription = null, tint = NeuralCyan)
+        }
+    }
+}
+
+@Composable
+private fun NetworkTab(status: NetworkStatus?, profile: LocalProfile, pending: List<EngineHolder.PendingJoin>, needsConsent: Boolean, onEnableRouting: () -> Unit, onToggle: (Boolean) -> Unit, onMember: (MemberView) -> Unit, onApprove: (EngineHolder.PendingJoin) -> Unit, onDeny: (EngineHolder.PendingJoin) -> Unit, onCreate: () -> Unit, onJoin: () -> Unit, onAddFriend: () -> Unit) {
+    val speakingPeers by VoiceChat.speakingPeers.collectAsState()
+    val localSpeaking by VoiceChat.localSpeaking.collectAsState()
+    if (status == null) return NoNetwork(onCreate, onJoin)
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { NetworkHero(status, profile, needsConsent, onEnableRouting, onToggle, onAddFriend) }
+        if (status.selfRole != "peer" && pending.isNotEmpty()) item { pending.forEach { JoinRequestCard(it, { onApprove(it) }, { onDeny(it) }) } }
+        item { SectionLabel("Members on this network") }
+        items(status.members, key = { it.nodeId }) { MemberCard(it, onMember, speakingPeers.contains(it.nodeId) || (it.isSelf && localSpeaking)) }
+    }
+}
+
+@Composable
+private fun NetworkHero(status: NetworkStatus, profile: LocalProfile, needsConsent: Boolean, onEnableRouting: () -> Unit, onToggle: (Boolean) -> Unit, onAddFriend: () -> Unit) {
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(profile.avatarBase64?.let { decodeAvatar(it) }, 68.dp, profile.displayName)
-            Spacer(Modifier.width(14.dp)); Column(Modifier.weight(1f)) {
-                Text(status.name, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text(profile.displayName.ifBlank { "Unnamed profile" }, color = Cyan, style = MaterialTheme.typography.titleMedium)
-                Text("${profile.kind.label}  ·  ${profile.bio.ifBlank { "No bio yet" }}", color = Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Avatar(profile.avatarBase64?.let { decodeAvatar(it) }, 66.dp, profile.displayName)
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(status.name, color = NeuralText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(profile.displayName.ifBlank { "Unnamed profile" }, color = NeuralCyan, style = MaterialTheme.typography.titleMedium)
+                Text("${profile.kind.label} · ${profile.bio.ifBlank { "No bio yet" }}", color = NeuralMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text(if (status.online) "ONLINE" else "OFFLINE", color = if (status.online) Color(0xFF63F5B0) else Color(0xFFFF879F), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(18.dp)); Text("${status.members.size} devices  ·  ${status.selfIp ?: "No virtual IP"}", color = Color(0xFFC4CCEF), style = MaterialTheme.typography.bodyMedium)
-        AnimatedPowerToggle(online = status.online, onToggle = onToggle)
+        Text("${status.members.size} devices  ·  ${status.selfIp ?: "No virtual IP"}", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
+        AnimatedPowerToggle(status.online, onToggle)
+        OutlinedButton(onClick = onAddFriend, modifier = Modifier.fillMaxWidth()) { Text("Add friend") }
         AnimatedVisibility(status.online && !status.routing, enter = fadeIn(), exit = fadeOut()) { OutlinedButton(onClick = onEnableRouting, modifier = Modifier.fillMaxWidth()) { Text(if (needsConsent) "Enable routing · grant VPN" else "Enable routing") } }
     }
 }
 
 @Composable
 private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
-    val track by animateColorAsState(if (online) Color(0xFF216C79) else Color(0xFF292D4D), animationSpec = androidx.compose.animation.core.tween(420), label = "power-track")
-    val knob by animateColorAsState(if (online) Cyan else Color(0xFF9AA3C7), animationSpec = androidx.compose.animation.core.tween(420), label = "power-knob")
-    val offset by animateDpAsState(if (online) 28.dp else 4.dp, animationSpec = spring(dampingRatio = .72f, stiffness = 550f), label = "power-knob-position")
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable { onToggle(!online) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val track by animateColorAsState(if (online) Color(0xFF216C79) else Color(0xFF292D4D), tween(420), label = "power-track")
+    val knob by animateColorAsState(if (online) NeuralCyan else Color(0xFF9AA3C7), tween(420), label = "power-knob")
+    val offset by animateDpAsState(if (online) 28.dp else 4.dp, spring(dampingRatio = .72f, stiffness = 550f), label = "power-knob-position")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 58.dp)
+            .clickable { onToggle(!online) }
+            .draggable(
+                state = androidx.compose.foundation.gestures.rememberDraggableState { delta ->
+                    if (delta > 0f) onToggle(true) else onToggle(false)
+                },
+                orientation = Orientation.Horizontal,
+            )
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Column(Modifier.weight(1f)) {
-            Text("Connection", color = Color.White, style = MaterialTheme.typography.labelLarge)
-            AnimatedContent(online, label = "power-label") { active -> Text(if (active) "Broadcasting securely" else "Paused for this device", color = if (active) Color(0xFF63F5B0) else Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall) }
+            Text("Connection", color = NeuralText, style = MaterialTheme.typography.labelLarge)
+            AnimatedContent(online, label = "power-label") { active -> Text(if (active) "Broadcasting securely" else "Paused for this device", color = if (active) Color(0xFF63F5B0) else NeuralMuted, style = MaterialTheme.typography.bodySmall) }
         }
-        Box(Modifier.size(56.dp, 32.dp).clip(RoundedCornerShape(20.dp)).background(track)) {
-            Box(Modifier.padding(start = offset).size(24.dp).clip(CircleShape).background(knob))
+        Box(
+            Modifier.size(56.dp, 32.dp).clip(RoundedCornerShape(20.dp)).background(track),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                Modifier.offset(x = offset).size(24.dp).clip(CircleShape).background(knob),
+            )
         }
     }
 }
 
 @Composable private fun MembersTab(status: NetworkStatus?, onMember: (MemberView) -> Unit) {
-    if (status == null) return EmptyState("Join a network to see the member gallery")
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { item { Text("Network members", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold) }; items(status.members, key = { it.nodeId }) { MemberCard(it, onMember) } }
+    val speakingPeers by VoiceChat.speakingPeers.collectAsState()
+    val localSpeaking by VoiceChat.localSpeaking.collectAsState()
+    if (status == null) return EmptyState("Join a network to view member profiles")
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { item { Text("Member profiles", color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text("View names, roles, bios, avatars and online state shared by network members.", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) }; items(status.members, key = { it.nodeId }) { MemberCard(it, onMember, speakingPeers.contains(it.nodeId) || (it.isSelf && localSpeaking)) } }
 }
 
-@Composable private fun MemberCard(m: MemberView, onMember: (MemberView) -> Unit) {
+@Composable private fun MemberCard(m: MemberView, onMember: (MemberView) -> Unit, speaking: Boolean = false) {
     GlassCard(Modifier.fillMaxWidth().clickable { onMember(m) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(m.profileAvatar?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }, 52.dp, m.profileName ?: m.label ?: "?")
-            Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)) {
-                Text((m.profileName ?: m.label ?: m.hostname ?: m.nodeId.take(10)) + if (m.isSelf) "  (you)" else "", color = Color.White, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(m.profileKind?.replaceFirstChar { it.uppercase() }, m.virtualIp, m.role.takeIf { it.isNotBlank() }).joinToString("  ·  "), color = Cyan, style = MaterialTheme.typography.labelSmall)
-                Text(m.profileBio.orEmpty().ifBlank { "No bio shared" }, color = Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Avatar(m.profileAvatar?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }, 52.dp, m.profileName ?: m.hostname ?: "?")
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text((m.profileName ?: m.hostname ?: m.nodeId.take(10)) + if (m.isSelf) "  (you)" else "", color = NeuralText, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull(m.profileKind?.replaceFirstChar { it.uppercase() }, m.virtualIp, m.role.takeIf { it.isNotBlank() }).joinToString("  ·  "), color = NeuralCyan, style = MaterialTheme.typography.labelSmall)
+                Text(m.profileBio.orEmpty().ifBlank { "No bio shared" }, color = NeuralMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Text(if (m.online) "●" else "○", color = if (m.online) Color(0xFF63F5B0) else Color(0xFF7780A8))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (speaking) Icon(Icons.Default.Mic, contentDescription = "Speaking", tint = Color(0xFF63F5B0), modifier = Modifier.size(20.dp))
+                Text(if (m.online) "●" else "○", color = if (m.online) Color(0xFF63F5B0) else NeuralMuted)
+            }
         }
     }
 }
 
-@Composable private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("Control center", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Spacer(Modifier.height(6.dp)) }
-        item { SettingButton("Profiles", "Edit picture, nickname and short bio") { onAction(Dialog.Profiles) } }
-        item { SettingButton("Network settings", "Rename, freeze, tickets and administration") { onAction(Dialog.Settings) } }
-        item { SettingButton("Activity log", "Review authenticated network events") { onAction(Dialog.AuditLog) } }
-        item { SettingButton("Relay servers", "Configure device-level relay fallback") { onAction(Dialog.Relays) } }
-        if (status != null) item { SettingButton("Leave network", "Disconnect this device from the current network") { onAction(Dialog.Leave) } }
+@Composable private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVoiceChat: () -> Unit, onVoiceTest: () -> Unit) {
+    val voiceActive by VoiceChat.active.collectAsState()
+    val voiceTesting by VoiceChat.testing.collectAsState()
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        item { Text("Control center", color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text("Manage identity, network and relay behavior.", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 5.dp)) }
+        item { SettingButton("Profile", "Edit shared picture, name and short bio", Icons.Default.AccountCircle, onClick = { onAction(Dialog.Profile) }) }
+        item { SettingButton("Voice chat", if (voiceActive) "Microphone live · tap to mute" else "Talk with authenticated network members", Icons.Default.Mic, onClick = onVoiceChat, accent = if (voiceActive) Color(0xFF63F5B0) else NeuralCyan) }
+        item { SettingButton("Test voice chat", if (voiceTesting) "Playing microphone loopback…" else "Check microphone and speaker locally", Icons.Default.Mic, onClick = onVoiceTest, accent = NeuralViolet) }
+        if (status != null) item { SettingButton("Add friend", "Invite a device with a QR code or share link", Icons.Default.People, onClick = { onAction(Dialog.FriendInvite) }) }
+        item { SettingButton("Network settings", "Rename, freeze, tickets and administration", Icons.Default.Lan, onClick = { onAction(Dialog.Settings) }) }
+        item { SettingButton("Activity log", "Review authenticated network events", Icons.Default.Tune, onClick = { onAction(Dialog.AuditLog) }) }
+        item { SettingButton("Relay servers", "Configure GVAN device-level relay fallback", Icons.Default.Settings, onClick = { onAction(Dialog.Relays) }) }
+        if (status != null) item { SettingButton("Leave network", "Disconnect this device from the current network", Icons.Default.Lan, onClick = { onAction(Dialog.Leave) }) }
     }
 }
 
-@Composable private fun SettingButton(title: String, detail: String, onClick: () -> Unit) { GlassCard(Modifier.fillMaxWidth().clickable(onClick = onClick)) { Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium); Text(detail, color = Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall) } }
-@Composable private fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) { Card(modifier.animateContentSize(), shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Glass.copy(alpha = .88f)), elevation = CardDefaults.cardElevation(defaultElevation = 8.dp), content = { Column(Modifier.padding(18.dp), content = content) }) }
-@Composable private fun Avatar(bitmap: androidx.compose.ui.graphics.ImageBitmap?, size: androidx.compose.ui.unit.Dp, label: String, onClick: (() -> Unit)? = null) { Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(Cyan.copy(alpha = .75f), Violet.copy(alpha = .8f)))).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier), contentAlignment = Alignment.Center) { if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize()) else Text(label.firstOrNull()?.uppercase() ?: "?", color = Night, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) } }
-@Composable private fun EmptyState(text: String) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(text, color = Color(0xFFB8C0E5), modifier = Modifier.padding(30.dp)) } }
-@Composable private fun NoNetwork(onCreate: () -> Unit, onJoin: () -> Unit) { Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) { Text("Your private network", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text("Create a P2P network or join one with a ticket.", color = Color(0xFFB8C0E5), modifier = Modifier.padding(vertical = 12.dp)); Button(onClick = onCreate, Modifier.fillMaxWidth()) { Text("Create network") }; Spacer(Modifier.height(10.dp)); OutlinedButton(onClick = onJoin, Modifier.fillMaxWidth()) { Text("Join with ticket") } } }
-
-@Composable private fun JoinRequestCard(pj: EngineHolder.PendingJoin, onApprove: () -> Unit, onDeny: () -> Unit) { GlassCard(Modifier.fillMaxWidth()) { Text("Join request", color = Violet, style = MaterialTheme.typography.labelSmall); Text(pj.hostname, color = Color.White, style = MaterialTheme.typography.titleMedium); Text(pj.nodeId.take(16) + "…", color = Color(0xFFB8C0E5), style = MaterialTheme.typography.bodySmall); Text(pj.sas.joinToString("  "), color = Cyan, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp)); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Button(onClick = onApprove, Modifier.weight(1f)) { Text("Approve") }; OutlinedButton(onClick = onDeny, Modifier.weight(1f)) { Text("Deny") } } } }
+@Composable private fun SettingButton(title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, accent: Color = NeuralCyan) { GlassCard(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(onClick = onClick)) { Row(verticalAlignment = Alignment.CenterVertically) { Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp)); Column(Modifier.padding(start = 13.dp)) { Text(title, color = NeuralText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text(detail, color = NeuralMuted, style = MaterialTheme.typography.bodySmall) } } } }
+@Composable private fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) { Card(modifier.animateContentSize(), shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = NeuralPanel.copy(alpha = .9f)), elevation = CardDefaults.cardElevation(defaultElevation = 7.dp), content = { Column(Modifier.padding(18.dp), content = content) }) }
+@Composable private fun Avatar(bitmap: androidx.compose.ui.graphics.ImageBitmap?, size: androidx.compose.ui.unit.Dp, label: String, onClick: (() -> Unit)? = null) { Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(NeuralCyan.copy(alpha = .82f), NeuralViolet.copy(alpha = .88f)))).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier), contentAlignment = Alignment.Center) { if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize()) else Text(label.firstOrNull()?.uppercase() ?: "?", color = NeuralNight, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) } }
+@Composable private fun EmptyState(text: String) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(text, color = NeuralMuted, modifier = Modifier.padding(30.dp)) } }
+@Composable private fun NoNetwork(onCreate: () -> Unit, onJoin: () -> Unit) { Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) { Text("Your private network", color = NeuralText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text("Create a P2P network or join through a LAN Host invite.", color = NeuralMuted, modifier = Modifier.padding(vertical = 12.dp)); Button(onClick = onCreate, Modifier.fillMaxWidth()) { Text("Create network") }; Spacer(Modifier.height(10.dp)); OutlinedButton(onClick = onJoin, Modifier.fillMaxWidth()) { Text("Join with LAN Host") } } }
+@Composable private fun JoinRequestCard(pj: EngineHolder.PendingJoin, onApprove: () -> Unit, onDeny: () -> Unit) { GlassCard(Modifier.fillMaxWidth()) { Text("Join request", color = NeuralViolet, style = MaterialTheme.typography.labelSmall); Text(pj.hostname, color = NeuralText, style = MaterialTheme.typography.titleMedium); Text(pj.nodeId.take(16) + "…", color = NeuralMuted, style = MaterialTheme.typography.bodySmall); Text(pj.sas.joinToString("  "), color = NeuralCyan, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 8.dp)); Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Button(onClick = onApprove, Modifier.weight(1f)) { Text("Approve") }; OutlinedButton(onClick = onDeny, Modifier.weight(1f)) { Text("Deny") } } } }
 @Composable private fun JoinSasDialog(sas: List<String>, onDismiss: () -> Unit) { androidx.compose.material3.AlertDialog(onDismissRequest = onDismiss, title = { Text("Verify join request") }, text = { Text(sas.joinToString("  ")) }, confirmButton = { androidx.compose.material3.TextButton(onClick = onDismiss) { Text("Got it") } }) }
-
 private fun decodeAvatar(encoded: String): androidx.compose.ui.graphics.ImageBitmap? = runCatching { android.util.Base64.decode(encoded, android.util.Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }.getOrNull()

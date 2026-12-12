@@ -1,3 +1,16 @@
+## 1.9.0 — In development
+
+- Rebuilt the Android dashboard around Material 3 Expressive / Neural Expressive patterns.
+- Added an animated Home network workspace, four-section navigation, configuration cards and a prominent command-style input bar.
+- Added fluid content transitions, animated gradients, responsive connection feedback, rounded cards and expandable visual surfaces.
+- Reworked member identity around authenticated shared profiles: Host is derived for the network creator and Guest is derived for every ticket joiner.
+- Shared display name, short bio and avatar data now appear consistently in the member workspace and profile detail surface.
+- Removed the old local-only network nickname and note concepts so member entries use the shared Profile feature as their identity source.
+- Simplified the Android identity model to one profile per device with only the network-derived Host or Guest status; legacy multiple-profile data is migrated to the active profile.
+- Reworked interaction motion with spring-based controls, connected screen transitions, morphing cards, gesture-aware toggles and staged content feedback.
+- Kept authenticated P2P profile propagation and VPN/network behavior intact while updating the Android control surface.
+- This version is under development and has not been released.
+
 ## 1.7.0
 
 - Fixed the Sham/Nullgate community credit so it remains visible below every main dashboard tab.

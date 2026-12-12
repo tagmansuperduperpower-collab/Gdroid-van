@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.util.Base64
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.ByteArrayOutputStream
@@ -53,8 +54,9 @@ import uniffi.ipn_mobile.NetworkStatus
 /** Which modal is currently open. */
 sealed interface Dialog {
     data object CreateNetwork : Dialog
-    data object Join : Dialog
+    data class Join(val prefill: String? = null) : Dialog
     data object PeerTicket : Dialog
+    data object FriendInvite : Dialog
     data object ControllerTicket : Dialog
     data object AuditLog : Dialog
     data object Settings : Dialog
@@ -67,9 +69,8 @@ sealed interface Dialog {
     data object Rotate : Dialog
     data object Delete : Dialog
     data object Leave : Dialog
-    data object Profiles : Dialog
-    data class ProfileEdit(val profileId: String?) : Dialog
-    data class DeleteProfile(val profileId: String) : Dialog
+    data object Profile : Dialog
+    data object ProfileEdit : Dialog
     data class MemberDetail(val member: MemberView) : Dialog
 }
 
@@ -86,8 +87,9 @@ fun AppDialogs(
     when (dialog) {
         null -> Unit
         Dialog.CreateNetwork -> CreateNetworkDialog(onDismiss)
-        Dialog.Join -> JoinDialog(onDismiss, onScanTicket)
+        is Dialog.Join -> JoinDialog(onDismiss, onScanTicket, dialog.prefill)
         Dialog.PeerTicket -> PeerTicketDialog(status, onDismiss)
+        Dialog.FriendInvite -> FriendInviteDialog(status, onDismiss)
         Dialog.ControllerTicket -> SimpleTicketDialog("Controller ticket", onDismiss) {
             EngineHolder.controllerTicket()
         }
@@ -125,62 +127,58 @@ fun AppDialogs(
             body = "This device will forget the network. You can re-join later with a ticket.",
             onDismiss = onDismiss,
         ) { run { EngineHolder.leaveNetwork() }; onDismiss() }
-        Dialog.Profiles -> ProfilesDialog(onDismiss, onEdit = { onDismiss(); open(it) })
-        is Dialog.ProfileEdit -> ProfileEditDialog(dialog.profileId, onDismiss)
-        is Dialog.DeleteProfile -> DeleteProfileDialog(dialog.profileId, onDismiss)
+        Dialog.Profile -> ProfileDialog(onDismiss, onEdit = { onDismiss(); open(Dialog.ProfileEdit) })
+        Dialog.ProfileEdit -> ProfileEditDialog(onDismiss)
         is Dialog.MemberDetail -> MemberDetailDialog(dialog.member, status, onDismiss, run)
     }
 }
 
 @Composable
-private fun ProfilesDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
-    val context = LocalContext.current
-    val profiles by EngineHolder.profiles.collectAsState()
-    val activeId by EngineHolder.activeProfileId.collectAsState()
+private fun ProfileDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
+    val profile by EngineHolder.activeProfile.collectAsState()
+    val kind = if (EngineHolder.status.value?.isOriginator == true) ProfileKind.HOST else ProfileKind.GUEST
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Profiles") },
+        title = { Text("Profile") },
         text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                Text("Profiles are signed and shared with network members. Host creates the network; Guest joins with a ticket.", style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.size(10.dp))
-                profiles.forEach { profile ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    ) {
+            Column {
+                Text(
+                    "One shared identity per device. The network assigns exactly one status: Host for the creator or Guest for a ticket joiner.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.size(12.dp))
+                androidx.compose.material3.Card(
+                    colors = androidx.compose.material3.CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .62f),
+                    ),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         ProfileThumb(profile.avatarBase64)
-                        Column(Modifier.weight(1f)) {
-                            Text(profile.displayName.ifBlank { "Unnamed profile" }, style = MaterialTheme.typography.bodyLarge)
-                            Text(profile.kind.label + if (profile.id == activeId) " · Active" else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (profile.id == activeId) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(profile.displayName.ifBlank { "Unnamed profile" }, style = MaterialTheme.typography.titleLarge)
+                            Text("${kind.label} · shared with network", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(profile.bio.ifBlank { "No bio yet" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        if (profile.id != activeId) {
-                            TextButton(onClick = { EngineHolder.setActiveProfile(context, profile.id) }) { Text("Use") }
-                        }
-                        TextButton(onClick = { onEdit(Dialog.ProfileEdit(profile.id)) }) { Text("Edit") }
-                        TextButton(enabled = profiles.size > 1, onClick = { onEdit(Dialog.DeleteProfile(profile.id)) }) { Text("Delete") }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onEdit(Dialog.ProfileEdit(null)) }) { Text("Add profile") } },
+        confirmButton = { TextButton(onClick = { onEdit(Dialog.ProfileEdit) }) { Text("Edit profile") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
 
 @Composable
-private fun ProfileEditDialog(profileId: String?, onDismiss: () -> Unit) {
+private fun ProfileEditDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val profiles by EngineHolder.profiles.collectAsState()
-    val current = profiles.firstOrNull { it.id == profileId }
-    var displayName by remember(profileId, current) { mutableStateOf(current?.displayName.orEmpty()) }
-    var bio by remember(profileId, current) { mutableStateOf(current?.bio.orEmpty()) }
-    var kind by remember(profileId, current) { mutableStateOf(if (EngineHolder.status.value?.isOriginator == true) ProfileKind.HOST else ProfileKind.GUEST) }
-    var avatarBase64 by remember(profileId, current) { mutableStateOf(current?.avatarBase64) }
+    val current by EngineHolder.activeProfile.collectAsState()
+    var displayName by remember(current) { mutableStateOf(current.displayName) }
+    var bio by remember(current) { mutableStateOf(current.bio) }
+    var avatarBase64 by remember(current) { mutableStateOf(current.avatarBase64) }
+    val kind = if (EngineHolder.status.value?.isOriginator == true) ProfileKind.HOST else ProfileKind.GUEST
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) runCatching {
             context.contentResolver.openInputStream(uri)?.use { input ->
@@ -201,13 +199,28 @@ private fun ProfileEditDialog(profileId: String?, onDismiss: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (profileId == null) "Add profile" else "Edit profile") },
+        title = { Text("Edit profile") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                androidx.compose.material3.Card(
+                    colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .62f)),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        ProfileThumb(avatarBase64)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(displayName.ifBlank { "Unnamed profile" }, style = MaterialTheme.typography.titleLarge)
+                            Text("${kind.label} · assigned by network", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(bio.ifBlank { "Add a short bio" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Spacer(Modifier.size(12.dp))
                 OutlinedTextField(value = displayName, onValueChange = { displayName = it.take(32) }, label = { Text("Display name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.size(8.dp))
-                Text("Network label", style = MaterialTheme.typography.labelLarge)
-                Text("${kind.label} (assigned by network)", color = MaterialTheme.colorScheme.primary)
+                Text("Network status", style = MaterialTheme.typography.labelLarge)
+                Text("${kind.label} (assigned by network; cannot be changed here)", color = MaterialTheme.colorScheme.primary)
                 Text("Profile picture", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { picker.launch("image/*") }) { Text(if (avatarBase64 == null) "Choose image" else "Change image") }
@@ -218,7 +231,7 @@ private fun ProfileEditDialog(profileId: String?, onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = {
-                EngineHolder.saveProfile(context, LocalProfile(id = profileId.orEmpty(), displayName = displayName, kind = kind, bio = bio, avatarBase64 = avatarBase64))
+                EngineHolder.saveProfile(context, current.copy(displayName = displayName, bio = bio, avatarBase64 = avatarBase64))
                 onDismiss()
             }) { Text("Save") }
         },
@@ -243,18 +256,6 @@ private fun ProfileThumb(encoded: String?) {
 }
 
 @Composable
-private fun DeleteProfileDialog(profileId: String, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Delete profile?") },
-        text = { Text("This removes the profile from this device. It does not affect the network.") },
-        confirmButton = { TextButton(onClick = { EngineHolder.deleteProfile(context, profileId); onDismiss() }) { Text("Delete") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-    )
-}
-
-@Composable
 private fun CreateNetworkDialog(onDismiss: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var ticket by remember { mutableStateOf<String?>(null) }
@@ -275,9 +276,9 @@ private fun CreateNetworkDialog(onDismiss: () -> Unit) {
                 )
             } else {
                 Column {
-                    Text("Share this ticket with a device to let it join:")
+                    Text("Network ready. Share this friend invite to let a device join:")
                     Spacer(Modifier.size(8.dp))
-                    QrAndText(ticket!!)
+                    QrAndText(InviteLink.build(ticket!!, name, EngineHolder.activeProfile.value.displayName))
                 }
             }
         },
@@ -294,8 +295,9 @@ private fun CreateNetworkDialog(onDismiss: () -> Unit) {
                 }) { Text("Create") }
             } else {
                 TextButton(onClick = {
-                    clipboard.setText(AnnotatedString(ticket!!)); onDismiss()
-                }) { Text("Copy & close") }
+                    val invite = InviteLink.build(ticket!!, name, EngineHolder.activeProfile.value.displayName)
+                    clipboard.setText(AnnotatedString(invite)); onDismiss()
+                }) { Text("Copy invite & close") }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
@@ -303,35 +305,75 @@ private fun CreateNetworkDialog(onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun JoinDialog(onDismiss: () -> Unit, onScanTicket: ((String?) -> Unit) -> Unit) {
-    var ticket by remember { mutableStateOf("") }
+private fun JoinDialog(onDismiss: () -> Unit, onScanTicket: ((String?) -> Unit) -> Unit, prefill: String?) {
+    var ticket by remember(prefill) { mutableStateOf(prefill.orEmpty()) }
+    var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Join a network") },
+        title = { Text("Join with LAN Host") },
         text = {
             Column {
                 OutlinedTextField(
                     value = ticket,
-                    onValueChange = { ticket = it },
-                    label = { Text("Ticket (ng1…)") },
+                    onValueChange = { ticket = it; error = null },
+                    label = { Text("LAN Host invite or link") },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.size(8.dp))
-                TextButton(onClick = { onScanTicket { it?.let { s -> ticket = s } } }) {
-                    Text("Scan QR")
+                TextButton(onClick = { onScanTicket { it?.let { s -> ticket = s; error = null } } }) {
+                    Text("Scan invite QR")
                 }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },
         confirmButton = {
             TextButton(enabled = ticket.isNotBlank(), onClick = {
-                val t = ticket.trim()
-                scope.launch { runCatching { EngineHolder.joinNetwork(t) } }
-                onDismiss()
+                val invite = InviteLink.parse(ticket)
+                if (invite == null) {
+                    error = "Invalid LAN Host invite. Scan a GVAN QR or paste an ng1 ticket."
+                } else {
+                    scope.launch { runCatching { EngineHolder.joinNetwork(invite.ticket) } }
+                    onDismiss()
+                }
             }) { Text("Join") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun FriendInviteDialog(status: NetworkStatus?, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var invite by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(status?.name) {
+        invite = runCatching {
+            val ticket = EngineHolder.ticket()
+            InviteLink.build(ticket, status?.name.orEmpty(), EngineHolder.activeProfile.value.displayName)
+        }.onFailure { error = it.message ?: "Could not create invite" }.getOrNull()
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add friend") },
+        text = {
+            Column {
+                Text("Share this LAN Host invite with a friend. They can scan it or open the link directly. The normal authenticated join and SAS approval still protect your VPN network.", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.size(10.dp))
+                invite?.let { QrAndText(it) } ?: Text(error ?: "Preparing secure invite…")
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = invite != null, onClick = {
+                val text = invite ?: return@TextButton
+                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }, "Share GVAN invite"))
+            }) { Text("Share") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
 
@@ -499,41 +541,54 @@ private fun MemberDetailDialog(
     onDismiss: () -> Unit,
     run: (suspend () -> Unit) -> Unit,
 ) {
-    var nickname by remember { mutableStateOf(member.label.orEmpty()) }
-    var note by remember { mutableStateOf(member.note.orEmpty()) }
     val isOriginator = status?.isOriginator == true
-    // Originator may remove anyone; a Controller may remove Peers only (mirrors the
-    // roster rule + desktop GUI). Never offered on your own row.
     val canRemove = !member.isSelf && (isOriginator ||
         (status?.selfRole == "controller" && member.role == "peer"))
+    val sharedName = member.profileName?.takeIf { it.isNotBlank() }
+        ?: member.hostname ?: member.nodeId.take(12)
+    val avatar = member.profileAvatar?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(member.hostname ?: member.nodeId.take(12)) },
+        title = { Text("Member profile") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                androidx.compose.material3.Card(
+                    colors = androidx.compose.material3.CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
+                    ),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(26.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    ) {
+                        ProfileThumb(avatar)
+                        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                            Text(sharedName, style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                listOfNotNull(member.profileKind?.replaceFirstChar { it.uppercase() }, member.role.takeIf { it.isNotBlank() })
+                                    .joinToString(" · ").ifBlank { "Network member" },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                member.profileBio?.takeIf { it.isNotBlank() } ?: "No bio shared yet",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.size(12.dp))
+                DetailLine("Status", if (member.online) "Online" else "Offline")
                 DetailLine("Node", member.nodeId)
                 member.virtualIp?.let { DetailLine("Virtual IP", it) }
                 member.localIp?.let { DetailLine("Local IP", it) }
                 member.publicIp?.let { DetailLine("Public IP", it) }
                 member.location?.let { DetailLine("Location", it) }
                 member.observedAddr?.let { DetailLine("Observed", it) }
-                DetailLine("Role", member.role)
-                Spacer(Modifier.size(8.dp))
-                OutlinedTextField(
-                    value = nickname,
-                    onValueChange = { nickname = it },
-                    label = { Text("Nickname (local only)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.size(8.dp))
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Note (local only)") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 if (!member.isSelf && isOriginator) {
                     Spacer(Modifier.size(8.dp))
                     val controller = member.role == "controller"
@@ -548,16 +603,7 @@ private fun MemberDetailDialog(
                 }
             }
         },
-        confirmButton = {
-            TextButton(onClick = {
-                run {
-                    EngineHolder.setNickname(member.nodeId, nickname.ifBlank { null })
-                    EngineHolder.setNote(member.nodeId, note.ifBlank { null })
-                }
-                onDismiss()
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
     )
 }
 

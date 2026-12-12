@@ -1,6 +1,7 @@
 package io.github.steeb_k.nullgate
 
 import android.Manifest
+import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -15,16 +16,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import io.github.steeb_k.nullgate.engine.EngineHolder
 import io.github.steeb_k.nullgate.engine.NullgateVpnService
+import io.github.steeb_k.nullgate.engine.VoiceChat
 import io.github.steeb_k.nullgate.ui.AppScreen
 import io.github.steeb_k.nullgate.ui.NullgateTheme
 
 class MainActivity : ComponentActivity() {
 
     private var pendingScan: ((String?) -> Unit)? = null
+    private var incomingInvite by mutableStateOf<String?>(null)
+    private var pendingMicAction: (() -> Unit)? = null
 
     private val scanLauncher = registerForActivityResult(ScanContract()) { res ->
         val cb = pendingScan
@@ -35,6 +42,13 @@ class MainActivity : ComponentActivity() {
     private val requestNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* best effort */ }
 
+    private val requestMicrophone =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val action = pendingMicAction
+            pendingMicAction = null
+            if (granted) action?.invoke()
+        }
+
     private val vpnConsent =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             if (res.resultCode == RESULT_OK) {
@@ -44,6 +58,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        incomingInvite = intent?.dataString
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.attributes = window.attributes.apply { preferredRefreshRate = 90f }
+        }
         enableEdgeToEdge()
         enterFullscreen()
 
@@ -60,10 +78,20 @@ class MainActivity : ComponentActivity() {
                     AppScreen(
                         onScanTicket = ::scanTicket,
                         onEnableRouting = ::requestVpnConsent,
+                        onVoiceChat = ::toggleVoiceChat,
+                        onVoiceTest = ::testVoiceChat,
+                        incomingInvite = incomingInvite,
+                        onInviteConsumed = { incomingInvite = null },
                     )
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        incomingInvite = intent?.dataString
     }
 
     override fun onResume() {
@@ -106,6 +134,26 @@ class MainActivity : ComponentActivity() {
             vpnConsent.launch(intent)
         } else {
             EngineHolder.onVpnConsentGranted(applicationContext)
+        }
+    }
+
+    private fun toggleVoiceChat() {
+        if (VoiceChat.active.value) {
+            VoiceChat.stop()
+        } else if (VoiceChat.hasPermission(this)) {
+            VoiceChat.start(applicationContext)
+        } else {
+            pendingMicAction = { VoiceChat.start(applicationContext) }
+            requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    private fun testVoiceChat() {
+        if (VoiceChat.hasPermission(this)) {
+            VoiceChat.testLocal(applicationContext)
+        } else {
+            pendingMicAction = { VoiceChat.testLocal(applicationContext) }
+            requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 }

@@ -2,7 +2,6 @@ package io.github.steeb_k.nullgate.engine
 
 import android.content.Context
 import android.util.Base64
-import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
@@ -38,7 +37,9 @@ object LocalProfileStore {
         val parsed = parseCollection(raw)
         val snapshot = parsed ?: migrateLegacy(raw) ?: defaultSnapshot()
         val normalized = normalize(snapshot)
-        if (parsed == null || raw == null || !isCurrent(raw)) persist(prefs, normalized)
+        if (parsed == null || raw == null || !isCurrent(raw) || parsed.profiles.size != normalized.profiles.size) {
+            persist(prefs, normalized)
+        }
         return normalized
     }
 
@@ -46,26 +47,8 @@ object LocalProfileStore {
     fun upsert(context: Context, profile: LocalProfile): LocalProfileSnapshot {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val current = load(context)
-        val cleaned = clean(profile.copy(id = profile.id.ifBlank { UUID.randomUUID().toString() }))
-        val profiles = current.profiles.toMutableList()
-        val index = profiles.indexOfFirst { it.id == cleaned.id }
-        if (index >= 0) profiles[index] = cleaned else profiles.add(cleaned)
-        return normalize(LocalProfileSnapshot(profiles, current.activeId)).also { persist(prefs, it) }
-    }
-
-    @Synchronized
-    fun setActive(context: Context, id: String): LocalProfileSnapshot {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return normalize(load(context).copy(activeId = id)).also { persist(prefs, it) }
-    }
-
-    @Synchronized
-    fun delete(context: Context, id: String): LocalProfileSnapshot {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val current = load(context)
-        if (current.profiles.size <= 1) return current
-        return normalize(current.copy(profiles = current.profiles.filterNot { it.id == id }))
-            .also { persist(prefs, it) }
+        val cleaned = clean(profile.copy(id = current.active.id))
+        return normalize(LocalProfileSnapshot(listOf(cleaned), cleaned.id)).also { persist(prefs, it) }
     }
 
     private fun parseCollection(raw: String?): LocalProfileSnapshot? = runCatching {
@@ -108,8 +91,10 @@ object LocalProfileStore {
     private fun normalize(snapshot: LocalProfileSnapshot): LocalProfileSnapshot {
         val profiles = snapshot.profiles.map { clean(it.copy(id = it.id.ifBlank { UUID.randomUUID().toString() })) }
             .distinctBy { it.id }.ifEmpty { defaultSnapshot().profiles }
-        val active = profiles.firstOrNull { it.id == snapshot.activeId }?.id ?: profiles.first().id
-        return LocalProfileSnapshot(profiles, active)
+        // v1.9.0 keeps one identity per device. Older installations may contain
+        // several records; preserve only the previously active record.
+        val active = profiles.firstOrNull { it.id == snapshot.activeId } ?: profiles.first()
+        return LocalProfileSnapshot(listOf(active), active.id)
     }
 
     private fun clean(profile: LocalProfile) = profile.copy(
@@ -124,12 +109,10 @@ object LocalProfileStore {
     private fun isCurrent(raw: String) = runCatching { JSONObject(raw).optInt("schema", 0) == SCHEMA }.getOrDefault(false)
 
     private fun persist(prefs: android.content.SharedPreferences, snapshot: LocalProfileSnapshot) {
-        val profiles = JSONArray()
-        snapshot.profiles.forEach { profile ->
-            profiles.put(JSONObject().put("id", profile.id).put("displayName", profile.displayName)
-                .put("kind", profile.kind.name).put("emoji", profile.emoji).put("bio", profile.bio)
-                .putOpt("avatarBase64", profile.avatarBase64))
-        }
+        val profile = snapshot.active
+        val profiles = org.json.JSONArray().put(JSONObject().put("id", profile.id).put("displayName", profile.displayName)
+            .put("kind", profile.kind.name).put("emoji", profile.emoji).put("bio", profile.bio)
+            .putOpt("avatarBase64", profile.avatarBase64))
         prefs.edit().putString(KEY_PROFILE, JSONObject().put("schema", SCHEMA)
             .put("activeId", snapshot.activeId).put("profiles", profiles).toString()).commit()
     }

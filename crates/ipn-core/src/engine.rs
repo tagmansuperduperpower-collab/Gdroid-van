@@ -43,7 +43,9 @@ use crate::network::{
 use crate::node::IrohNode;
 #[cfg(not(target_os = "android"))]
 use crate::presence::Locations;
-use crate::presence::{GossipMsg, Presence, PresenceTracker, Profile, MAX_PROFILE_AVATAR_BYTES, MAX_PROFILE_NAME};
+use crate::presence::{
+    GossipMsg, Presence, PresenceTracker, Profile, MAX_PROFILE_AVATAR_BYTES, MAX_PROFILE_NAME,
+};
 use crate::roster::{now_ms, sign, Config, Id, InviteCheck, InviteKind, Nonce, Op, Role, Roster};
 use crate::router::{clamp_tcp_mss, dst_ipv4, is_own_underlay, RouteTable};
 use crate::tun_device::RealTun;
@@ -59,6 +61,10 @@ const TUN_MSS: u16 = TUN_MTU - 40;
 
 const MESH_ALPN: &[u8] = b"ipn/mesh/0";
 const JOIN_ALPN: &[u8] = b"ipn/join/0";
+/// Voice frames share the already authenticated mesh QUIC connection. The
+/// marker keeps them out of the IP/TUN path while retaining the roster + PSK
+/// admission performed by the mesh handshake.
+const VOICE_MAGIC: &[u8] = b"GVANVOICE1";
 const CONFIG_FILE: &str = "network.cbor";
 
 /// How often (ms) to re-seed the roster-doc live-sync gossip swarm as a periodic
@@ -270,11 +276,6 @@ pub struct MemberView {
     pub node_id: String,
     /// The device's actual current OS hostname (the shared identifier).
     pub hostname: Option<String>,
-    /// This client's **local** friendly nickname for the member (not shared).
-    pub label: Option<String>,
-    /// This client's **local** free-text note about the member (not shared).
-    #[serde(default)]
-    pub note: Option<String>,
     pub virtual_ip: Option<String>,
     /// Peer's private/LAN IP (no port), if known.
     pub local_ip: Option<String>,
@@ -368,6 +369,8 @@ pub enum EngineEvent {
     /// **Android only:** routing is going away (went offline / left the network) —
     /// the app should tear down its `VpnService`. Never emitted on desktop.
     TunTeardownRequired,
+    /// An authenticated low-latency voice frame from a current mesh member.
+    VoicePacket { peer_id: String, payload: Vec<u8> },
 }
 
 // ---------------------------------------------------------------------------
@@ -450,13 +453,6 @@ struct Inner {
     last_demand_kick: AtomicU64,
     device_key: SigningKey,
     my_id: Id,
-    /// This client's **local** friendly nicknames for other members, keyed by
-    /// NodeId hex. Never broadcast — purely local display. The OS hostname (read
-    /// live) is the shared identifier.
-    nicknames: StdRwLock<HashMap<String, String>>,
-    /// This client's **local** free-text notes about other members, keyed by
-    /// NodeId hex. Never broadcast — purely local, like nicknames.
-    notes: StdRwLock<HashMap<String, String>>,
     shared_profile: StdRwLock<Option<(String, String, String, Option<Vec<u8>>)>>,
     profile_revision: AtomicU64,
     data_dir: PathBuf,
@@ -620,8 +616,6 @@ impl Engine {
         let device_key = node.device_signing_key();
         let my_id = node.node_id_bytes();
         debug_assert_eq!(device_key.verifying_key().to_bytes(), my_id);
-        let nicknames = load_nicknames(&data_dir);
-        let notes = load_notes(&data_dir);
         let prefs = load_device_prefs(&data_dir);
         // `IrohNode::spawn_with` already applied these to the endpoint at bind.
         let relay_settings = crate::relays::load_relay_settings(&data_dir);
@@ -635,8 +629,6 @@ impl Engine {
             last_demand_kick: AtomicU64::new(0),
             device_key,
             my_id,
-            nicknames: StdRwLock::new(nicknames),
-            notes: StdRwLock::new(notes),
             shared_profile: StdRwLock::new(None),
             profile_revision: AtomicU64::new(0),
             data_dir,
@@ -736,6 +728,22 @@ impl Engine {
 
     pub fn subscribe(&self) -> broadcast::Receiver<EngineEvent> {
         self.inner.events.subscribe()
+    }
+
+    /// Broadcast one bounded voice frame to every currently connected member.
+    /// Audio never opens an unauthenticated socket: it rides the live mesh
+    /// connection, which was admitted with the network PSK and roster gate.
+    pub fn broadcast_voice(&self, payload: Vec<u8>) -> Result<()> {
+        anyhow::ensure!(payload.len() <= 1_200, "voice frame is too large");
+        let mut frame = Vec::with_capacity(VOICE_MAGIC.len() + payload.len());
+        frame.extend_from_slice(VOICE_MAGIC);
+        frame.extend_from_slice(&payload);
+        let conns: Vec<Connection> = self.inner.conns.read().unwrap().values().cloned().collect();
+        for conn in conns {
+            conn.send_datagram(Bytes::from(frame.clone()))
+                .context("send voice frame")?;
+        }
+        Ok(())
     }
 
     /// Switch the maintenance-loop pace. Android drops to [`Pace::Background`] when
@@ -1597,7 +1605,8 @@ impl Engine {
         };
         let entries = membership::load_entries(&doc, self.inner.node().blobs.blobs()).await?;
 
-        // Resolve friendly names from Add hostnames + this client's local nicknames.
+        // Resolve names from the signed roster hostnames. Display names are
+        // supplied separately by the authenticated shared profile protocol.
         let mut hostnames: HashMap<Id, String> = HashMap::new();
         for e in &entries {
             if let Op::Add {
@@ -1607,14 +1616,7 @@ impl Engine {
                 hostnames.insert(*node_id, hostname.clone());
             }
         }
-        let nicks = self.inner.nicknames.read().unwrap();
-        let name_of = |id: &Id| -> Option<String> {
-            let hex = data_encoding::HEXLOWER.encode(id);
-            nicks
-                .get(&hex)
-                .cloned()
-                .or_else(|| hostnames.get(id).cloned())
-        };
+        let name_of = |id: &Id| -> Option<String> { hostnames.get(id).cloned() };
         let label = |id: &Id| name_of(id).unwrap_or_else(|| short(id));
 
         let cutoff = now_ms().saturating_sub(30 * 24 * 3600 * 1000);
@@ -1668,7 +1670,6 @@ impl Engine {
                 action,
             });
         }
-        drop(nicks);
         out.sort_by_key(|e| std::cmp::Reverse(e.ts));
         Ok(out)
     }
@@ -1678,17 +1679,59 @@ impl Engine {
     /// to the same name.
     /// Publish this device's authenticated shared profile to current network members.
     /// Host/Guest is derived from network lifecycle and cannot be selected by the UI.
-    pub async fn set_shared_profile(&self, display_name: String, bio: String, avatar: Option<Vec<u8>>) -> Result<()> {
+    pub async fn set_shared_profile(
+        &self,
+        display_name: String,
+        bio: String,
+        avatar: Option<Vec<u8>>,
+    ) -> Result<()> {
         let name = display_name.trim().to_string();
-        if name.is_empty() || name.chars().count() > MAX_PROFILE_NAME { bail!("profile name must be 1..32 characters"); }
-        if bio.chars().count() > crate::presence::MAX_PROFILE_BIO { bail!("profile bio is limited to 120 characters"); }
-        if avatar.as_ref().is_some_and(|a| a.len() > MAX_PROFILE_AVATAR_BYTES) { bail!("profile picture is limited to 16 KiB"); }
-        let (net_id, kind, sender) = { let st = self.inner.state.lock().await; let cfg = st.config.as_ref().context("no network")?; (cfg.secret().network_id(), if cfg.originator_secret.is_some() { "host".to_string() } else { "guest".to_string() }, st.gossip_sender.clone()) };
+        if name.is_empty() || name.chars().count() > MAX_PROFILE_NAME {
+            bail!("profile name must be 1..32 characters");
+        }
+        if bio.chars().count() > crate::presence::MAX_PROFILE_BIO {
+            bail!("profile bio is limited to 120 characters");
+        }
+        if avatar
+            .as_ref()
+            .is_some_and(|a| a.len() > MAX_PROFILE_AVATAR_BYTES)
+        {
+            bail!("profile picture is limited to 16 KiB");
+        }
+        let (net_id, kind, sender) = {
+            let st = self.inner.state.lock().await;
+            let cfg = st.config.as_ref().context("no network")?;
+            (
+                cfg.secret().network_id(),
+                if cfg.originator_secret.is_some() {
+                    "host".to_string()
+                } else {
+                    "guest".to_string()
+                },
+                st.gossip_sender.clone(),
+            )
+        };
         let bio = bio.trim().to_string();
         let revision = self.inner.profile_revision.fetch_add(1, Ordering::SeqCst) + 1;
-        *self.inner.shared_profile.write().unwrap() = Some((kind.clone(), name.clone(), bio.clone(), avatar.clone()));
-        if let Some(sender) = sender { let p = Profile::signed(net_id, &self.inner.device_key, kind, name, bio, avatar, revision, now_ms()); let mut buf = Vec::new(); ciborium::into_writer(&GossipMsg::Profile(p), &mut buf).expect("serialize profile"); sender.broadcast(Bytes::from(buf)).await?; }
-        let _ = self.inner.events.send(EngineEvent::Changed); Ok(())
+        *self.inner.shared_profile.write().unwrap() =
+            Some((kind.clone(), name.clone(), bio.clone(), avatar.clone()));
+        if let Some(sender) = sender {
+            let p = Profile::signed(
+                net_id,
+                &self.inner.device_key,
+                kind,
+                name,
+                bio,
+                avatar,
+                revision,
+                now_ms(),
+            );
+            let mut buf = Vec::new();
+            ciborium::into_writer(&GossipMsg::Profile(p), &mut buf).expect("serialize profile");
+            sender.broadcast(Bytes::from(buf)).await?;
+        }
+        let _ = self.inner.events.send(EngineEvent::Changed);
+        Ok(())
     }
 
     pub async fn set_network_name(&self, name: String) -> Result<()> {
@@ -1714,56 +1757,10 @@ impl Engine {
         Ok(())
     }
 
-    /// Set (or clear, with `None`/empty) this client's **local** friendly nickname
-    /// for another member. Stored locally and never broadcast; the OS hostname is
-    /// the shared identifier.
-    pub async fn set_nickname(&self, node_id_hex: &str, name: Option<String>) -> Result<()> {
-        let _ = parse_id(node_id_hex)?; // validate it's a real NodeId hex
-        let name = name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-        {
-            let mut map = self.inner.nicknames.write().unwrap();
-            match name {
-                Some(n) => {
-                    map.insert(node_id_hex.to_string(), n);
-                }
-                None => {
-                    map.remove(node_id_hex);
-                }
-            }
-            save_nicknames(&self.inner.data_dir, &map);
-        }
-        let _ = self.inner.events.send(EngineEvent::Changed);
-        Ok(())
-    }
-
-    /// Set (or clear, with `None`/blank) this client's **local** free-text note
-    /// for a member. Stored locally and never broadcast.
-    pub async fn set_note(&self, node_id_hex: &str, note: Option<String>) -> Result<()> {
-        let _ = parse_id(node_id_hex)?; // validate it's a real NodeId hex
-                                        // Keep the note verbatim (it may span lines); only a fully-blank note clears it.
-        let note = note.filter(|s| !s.trim().is_empty());
-        {
-            let mut map = self.inner.notes.write().unwrap();
-            match note {
-                Some(n) => {
-                    map.insert(node_id_hex.to_string(), n);
-                }
-                None => {
-                    map.remove(node_id_hex);
-                }
-            }
-            save_notes(&self.inner.data_dir, &map);
-        }
-        let _ = self.inner.events.send(EngineEvent::Changed);
-        Ok(())
-    }
-
     /// Snapshot of the network for display.
     pub async fn status(&self) -> Result<NetworkStatus> {
         let st = self.inner.state.lock().await;
         let cfg = st.config.as_ref().context("no network")?;
-        let nicks = self.inner.nicknames.read().unwrap();
-        let notes = self.inner.notes.read().unwrap();
         let self_addr = self.inner.node().addr();
         let (self_local, self_public) = split_local_public(self_addr.ip_addrs().copied());
         let is_orig = cfg.originator_secret.is_some();
@@ -1809,10 +1806,6 @@ impl Engine {
                     ps.and_then(|p| p.hostname.clone())
                         .or_else(|| Some(m.hostname.clone()))
                 },
-                // Local nickname this client set for the member (never shared).
-                label: nicks.get(&node_hex).cloned(),
-                // Local free-text note this client set for the member (never shared).
-                note: notes.get(&node_hex).cloned(),
                 virtual_ip: Some(m.virtual_ip.to_string()),
                 local_ip,
                 public_ip,
@@ -1826,15 +1819,56 @@ impl Engine {
                 role,
                 access_disabled,
                 hidden,
-                profile_kind: if is_self { Some(if is_orig { "host".into() } else { "guest".into() }) } else { ps.and_then(|p| p.profile_kind.clone()) },
-                profile_name: if is_self { None } else { ps.and_then(|p| p.profile_name.clone()) },
-                profile_bio: if is_self { None } else { ps.and_then(|p| p.profile_bio.clone()) },
-                profile_avatar: if is_self { None } else { ps.and_then(|p| p.profile_avatar.clone()) },
+                profile_kind: if is_self {
+                    self.inner
+                        .shared_profile
+                        .read()
+                        .unwrap()
+                        .as_ref()
+                        .map(|p| p.0.clone())
+                        .or_else(|| {
+                            Some(if is_orig {
+                                "host".into()
+                            } else {
+                                "guest".into()
+                            })
+                        })
+                } else {
+                    ps.and_then(|p| p.profile_kind.clone())
+                },
+                profile_name: if is_self {
+                    self.inner
+                        .shared_profile
+                        .read()
+                        .unwrap()
+                        .as_ref()
+                        .map(|p| p.1.clone())
+                } else {
+                    ps.and_then(|p| p.profile_name.clone())
+                },
+                profile_bio: if is_self {
+                    self.inner
+                        .shared_profile
+                        .read()
+                        .unwrap()
+                        .as_ref()
+                        .map(|p| p.2.clone())
+                } else {
+                    ps.and_then(|p| p.profile_bio.clone())
+                },
+                profile_avatar: if is_self {
+                    self.inner
+                        .shared_profile
+                        .read()
+                        .unwrap()
+                        .as_ref()
+                        .and_then(|p| p.3.clone())
+                } else {
+                    ps.and_then(|p| p.profile_avatar.clone())
+                },
                 node_id: node_hex,
             });
         }
-        drop(nicks);
-        drop(notes);
         // Order: online (0) before access-disabled (1) before offline (2); hidden
         // members (only ever shown to the originator) sink to the bottom (3).
         let rank = |m: &MemberView| -> u8 {
@@ -2048,13 +2082,29 @@ async fn activate(inner: &Arc<Inner>, cfg: StoredConfig) -> Result<()> {
                     }
                     GossipMsg::Profile(p) => {
                         if p.verify(&net_id) && p.node_id != ti.my_id {
-                            let allowed = { let st = ti.state.lock().await; st.roster.member(&p.node_id).is_some() };
-                            let lifecycle_kind_ok = if p.node_id == originator_id { p.kind == "host" } else { p.kind == "guest" };
+                            let allowed = {
+                                let st = ti.state.lock().await;
+                                st.roster.member(&p.node_id).is_some()
+                            };
+                            let lifecycle_kind_ok = if p.node_id == originator_id {
+                                p.kind == "host"
+                            } else {
+                                p.kind == "guest"
+                            };
                             if allowed && lifecycle_kind_ok {
                                 let mut st = ti.state.lock().await;
-                                let changed = st.presence.record_profile(p.node_id, p.kind, p.display_name, p.bio, p.avatar, p.revision);
+                                let changed = st.presence.record_profile(
+                                    p.node_id,
+                                    p.kind,
+                                    p.display_name,
+                                    p.bio,
+                                    p.avatar,
+                                    p.revision,
+                                );
                                 drop(st);
-                                if changed { let _ = ti.events.send(EngineEvent::Changed); }
+                                if changed {
+                                    let _ = ti.events.send(EngineEvent::Changed);
+                                }
                             }
                         }
                     }
@@ -2460,9 +2510,21 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
         if let Some((kind, name, bio, avatar)) = shared_profile {
             let rev = inner.profile_revision.load(Ordering::Relaxed);
             if rev > 0 && (due_presence || now_coarse % 60_000 < 3_000) {
-                let profile = Profile::signed(cfg.secret().network_id(), &inner.device_key, kind, name, bio, avatar, rev, now_ms());
-                let mut buf = Vec::new(); let _ = ciborium::into_writer(&GossipMsg::Profile(profile), &mut buf);
-                if buf.len() <= 20 * 1024 { let _ = sender.broadcast(Bytes::from(buf)).await; }
+                let profile = Profile::signed(
+                    cfg.secret().network_id(),
+                    &inner.device_key,
+                    kind,
+                    name,
+                    bio,
+                    avatar,
+                    rev,
+                    now_ms(),
+                );
+                let mut buf = Vec::new();
+                let _ = ciborium::into_writer(&GossipMsg::Profile(profile), &mut buf);
+                if buf.len() <= 20 * 1024 {
+                    let _ = sender.broadcast(Bytes::from(buf)).await;
+                }
             }
         }
 
@@ -3155,6 +3217,14 @@ async fn register_mesh(inner: &Arc<Inner>, peer: Id, conn: Connection) {
         let conn = conn.clone();
         tokio::spawn(async move {
             while let Ok(pkt) = conn.read_datagram().await {
+                if let Some(payload) = pkt.strip_prefix(VOICE_MAGIC) {
+                    let peer_id = data_encoding::HEXLOWER.encode(&peer);
+                    let _ = inner.events.send(EngineEvent::VoicePacket {
+                        peer_id,
+                        payload: payload.to_vec(),
+                    });
+                    continue;
+                }
                 let tun = inner.tun.read().unwrap().clone();
                 if let Some(tun) = tun {
                     let mut pkt = pkt.to_vec();
@@ -3905,38 +3975,6 @@ fn save_device_prefs(data_dir: &Path, prefs: &DevicePrefs) {
     let mut buf = Vec::new();
     if ciborium::into_writer(prefs, &mut buf).is_ok() {
         let _ = std::fs::write(data_dir.join("device_prefs.cbor"), buf);
-    }
-}
-
-/// This client's local nicknames for other members (NodeId hex → name).
-fn load_nicknames(data_dir: &Path) -> HashMap<String, String> {
-    std::fs::read(data_dir.join("nicknames.cbor"))
-        .ok()
-        .and_then(|b| ciborium::from_reader(b.as_slice()).ok())
-        .unwrap_or_default()
-}
-
-fn save_nicknames(data_dir: &Path, map: &HashMap<String, String>) {
-    let _ = std::fs::create_dir_all(data_dir);
-    let mut buf = Vec::new();
-    if ciborium::into_writer(map, &mut buf).is_ok() {
-        let _ = std::fs::write(data_dir.join("nicknames.cbor"), buf);
-    }
-}
-
-/// This client's local free-text notes about members (NodeId hex → note).
-fn load_notes(data_dir: &Path) -> HashMap<String, String> {
-    std::fs::read(data_dir.join("notes.cbor"))
-        .ok()
-        .and_then(|b| ciborium::from_reader(b.as_slice()).ok())
-        .unwrap_or_default()
-}
-
-fn save_notes(data_dir: &Path, map: &HashMap<String, String>) {
-    let _ = std::fs::create_dir_all(data_dir);
-    let mut buf = Vec::new();
-    if ciborium::into_writer(map, &mut buf).is_ok() {
-        let _ = std::fs::write(data_dir.join("notes.cbor"), buf);
     }
 }
 

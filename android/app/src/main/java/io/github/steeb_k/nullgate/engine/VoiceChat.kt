@@ -1,0 +1,283 @@
+package io.github.steeb_k.nullgate.engine
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
+import android.os.Process
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+
+/**
+ * Development voice room for the current authenticated GVAN network.
+ *
+ * Audio is deliberately small, mono PCM frames for the first transport slice:
+ * 16 kHz / 16-bit / 20 ms (640 bytes). Frames are sent by EngineHolder over the
+ * already PSK-admitted mesh datagram, never through a public microphone socket.
+ */
+object VoiceChat {
+    const val SAMPLE_RATE = 16_000
+    private const val FRAME_SAMPLES = 320
+    private const val FRAME_BYTES = FRAME_SAMPLES * 2
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _active = MutableStateFlow(false)
+    val active: StateFlow<Boolean> = _active.asStateFlow()
+    private val _localSpeaking = MutableStateFlow(false)
+    val localSpeaking: StateFlow<Boolean> = _localSpeaking.asStateFlow()
+    private val _testing = MutableStateFlow(false)
+    val testing: StateFlow<Boolean> = _testing.asStateFlow()
+    private val _speakingPeers = MutableStateFlow<Set<String>>(emptySet())
+    val speakingPeers: StateFlow<Set<String>> = _speakingPeers.asStateFlow()
+    private val peerActivity = ConcurrentHashMap<String, Long>()
+    private var speakingCleanupJob: Job? = null
+
+    @Volatile private var recorder: AudioRecord? = null
+    @Volatile private var player: AudioTrack? = null
+    private var echoCanceler: AcousticEchoCanceler? = null
+    private var automaticGainControl: AutomaticGainControl? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
+    private var captureJob: Job? = null
+
+    fun hasPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+
+    @Synchronized
+    fun start(context: Context): Boolean {
+        if (_active.value) return true
+        if (!hasPermission(context)) return false
+
+        val minRecord = AudioRecord.getMinBufferSize(
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        val minPlay = AudioTrack.getMinBufferSize(
+            SAMPLE_RATE,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        if (minRecord <= 0 || minPlay <= 0) return false
+
+        // Keep only a few frames queued: this limits end-to-end voice latency while
+        // still giving the audio thread enough room for normal scheduler jitter.
+        val record: AudioRecord = runCatching {
+            AudioRecord.Builder()
+                .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(SAMPLE_RATE)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(maxOf(minRecord, FRAME_BYTES * 2))
+                .build()
+        }.getOrNull() ?: return false
+        val track: AudioTrack = runCatching {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(SAMPLE_RATE)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(maxOf(minPlay, FRAME_BYTES * 4))
+                .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        }.getOrNull() ?: run {
+            record.release()
+            return false
+        }
+
+        recorder = record
+        player = track
+        // These are platform-provided voice effects. They process this app's mic
+        // path only; they do not capture or unlock audio from other applications.
+        echoCanceler = runCatching { AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
+        automaticGainControl = runCatching { AutomaticGainControl.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
+        noiseSuppressor = runCatching { NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
+        _active.value = true
+        NullgateVpnService.promoteForVoice(context.applicationContext)
+        captureJob = scope.launch {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            record.startRecording()
+            track.play()
+            val frame = ByteArray(FRAME_BYTES)
+            try {
+                while (isActive && _active.value) {
+                    var filled = 0
+                    while (filled < frame.size && isActive && _active.value) {
+                        val n = record.read(frame, filled, frame.size - filled)
+                        if (n <= 0) break
+                        filled += n
+                    }
+                    if (filled == frame.size) {
+                        _localSpeaking.value = averageLevel(frame) > 420
+                        EngineHolder.broadcastVoice(frame.copyOf())
+                    }
+                }
+            } finally {
+                _localSpeaking.value = false
+                runCatching { record.stop() }
+                runCatching { track.pause() }
+            }
+        }
+        return true
+    }
+
+    @Synchronized
+    fun stop() {
+        _active.value = false
+        captureJob?.cancel()
+        captureJob = null
+        speakingCleanupJob?.cancel()
+        speakingCleanupJob = null
+        peerActivity.clear()
+        _speakingPeers.value = emptySet()
+        recorder?.let { runCatching { it.release() } }
+        player?.let { runCatching { it.release() } }
+        runCatching { echoCanceler?.release() }
+        runCatching { automaticGainControl?.release() }
+        runCatching { noiseSuppressor?.release() }
+        recorder = null
+        player = null
+        echoCanceler = null
+        automaticGainControl = null
+        noiseSuppressor = null
+        _localSpeaking.value = false
+    }
+
+    /** Called by the authenticated Rust event bridge for a remote member frame. */
+    fun receive(payload: ByteArray) {
+        if (!_active.value || payload.size != FRAME_BYTES) return
+        player?.let { track ->
+            // Add a modest digital gain at the receiver, with hard limiting to
+            // prevent PCM clipping. This makes quiet peers easier to hear without
+            // inflating packet size or introducing a buffering delay.
+            val audible = amplifyForPlayback(payload)
+            runCatching { track.write(audible, 0, audible.size, AudioTrack.WRITE_NON_BLOCKING) }
+        }
+    }
+
+    /** Mark a remote member as speaking until their next quiet window. */
+    fun receiveFromPeer(peerId: String, payload: ByteArray) {
+        if (!_active.value || payload.size != FRAME_BYTES) return
+        if (averageLevel(payload) <= 260) return
+        val now = System.currentTimeMillis()
+        peerActivity[peerId] = now
+        _speakingPeers.value = peerActivity.keys.toSet()
+        if (speakingCleanupJob?.isActive != true) {
+            speakingCleanupJob = scope.launch {
+                while (_active.value && peerActivity.isNotEmpty()) {
+                    delay(100)
+                    val cutoff = System.currentTimeMillis() - 420
+                    peerActivity.entries.removeIf { it.value < cutoff }
+                    _speakingPeers.value = peerActivity.keys.toSet()
+                }
+                _speakingPeers.value = emptySet()
+            }
+        }
+        receive(payload)
+    }
+
+    /** Four-second local loopback test; it never broadcasts audio to the network. */
+    fun testLocal(context: Context) {
+        if (_testing.value || !hasPermission(context)) return
+        _testing.value = true
+        scope.launch {
+            val minRecord = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val minPlay = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            val record = runCatching {
+                AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minRecord, FRAME_BYTES * 4))
+            }.getOrNull()
+            val track = runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(SAMPLE_RATE)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(maxOf(minPlay, FRAME_BYTES * 8))
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+            }.getOrNull()
+            if (record == null || track == null) {
+                record?.release(); track?.release(); _testing.value = false; return@launch
+            }
+            val frame = ByteArray(FRAME_BYTES)
+            runCatching {
+                record.startRecording(); track.play()
+                val until = System.currentTimeMillis() + 4_000
+                while (System.currentTimeMillis() < until) {
+                    val n = record.read(frame, 0, frame.size)
+                    if (n == frame.size) track.write(frame, 0, n, AudioTrack.WRITE_BLOCKING)
+                }
+            }
+            runCatching { record.stop() }; runCatching { track.stop() }
+            record.release(); track.release(); _testing.value = false
+        }
+    }
+
+    private fun averageLevel(frame: ByteArray): Int {
+        var total = 0L
+        var i = 0
+        while (i + 1 < frame.size) {
+            val sample = (frame[i].toInt() and 0xff) or (frame[i + 1].toInt() shl 8)
+            total += abs(sample.toShort().toInt())
+            i += 2
+        }
+        return (total / (frame.size / 2)).toInt()
+    }
+
+    private fun amplifyForPlayback(frame: ByteArray): ByteArray {
+        val amplified = ByteArray(frame.size)
+        var i = 0
+        while (i + 1 < frame.size) {
+            val sample = (frame[i].toInt() and 0xff) or (frame[i + 1].toInt() shl 8)
+            val boosted = (sample.toShort().toInt() * PLAYBACK_GAIN).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            amplified[i] = boosted.toByte()
+            amplified[i + 1] = (boosted shr 8).toByte()
+            i += 2
+        }
+        return amplified
+    }
+
+    private const val PLAYBACK_GAIN = 1.35f
+}

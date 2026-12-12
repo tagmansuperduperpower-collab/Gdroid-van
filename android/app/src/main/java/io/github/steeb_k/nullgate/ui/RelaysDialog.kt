@@ -90,7 +90,7 @@ fun RelaysDialog(onDismiss: () -> Unit) {
 
                 if (st.servers.isEmpty()) {
                     Text(
-                        "Nullgate uses the public iroh relays to help devices find each " +
+                        "GVAN uses the public iroh relays to help devices find each " +
                             "other. Add your own relay to carry that traffic instead.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -167,7 +167,7 @@ private fun ApplyState(apply: RelayApply) {
             Spacer(Modifier.size(8.dp))
         }
         is RelayApply.Failed -> {
-            WarningCard("Saved, but not applied — restart Nullgate. (${apply.reason})")
+            WarningCard("Saved, but not applied — restart GVAN. (${apply.reason})")
             Spacer(Modifier.size(8.dp))
         }
     }

@@ -64,6 +64,12 @@ class NullgateVpnService : VpnService() {
                 stopForegroundCompat()
                 stopSelf()
             }
+            ACTION_VOICE_ACTIVE -> {
+                ensureStarted()
+                if (started && VoiceChat.hasPermission(applicationContext)) {
+                    startForegroundCompat(buildNotification("Voice chat active"))
+                }
+            }
             else -> ensureStarted()
         }
         return START_STICKY
@@ -246,7 +252,20 @@ class NullgateVpnService : VpnService() {
 
     private fun startForegroundCompat(n: Notification) {
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            // The same long-lived service owns the authenticated engine, TUN and the
+            // optional microphone. Declaring both types keeps Android 14+ from
+            // stopping an active voice session when the Activity is backgrounded.
+            val types = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                if (VoiceChat.active.value && VoiceChat.hasPermission(applicationContext)) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                } else {
+                    0
+                }
+            startForeground(
+                NOTIF_ID,
+                n,
+                types,
+            )
         } else {
             startForeground(NOTIF_ID, n)
         }
@@ -299,6 +318,7 @@ class NullgateVpnService : VpnService() {
         private const val VIRTUAL_SUBNET = "10.99.0.0"
         const val ACTION_ESTABLISH = "io.github.steeb_k.nullgate.action.ESTABLISH"
         const val ACTION_STOP = "io.github.steeb_k.nullgate.action.STOP"
+        const val ACTION_VOICE_ACTIVE = "io.github.steeb_k.nullgate.action.VOICE_ACTIVE"
         const val EXTRA_IP = "ip"
         const val EXTRA_MTU = "mtu"
 
@@ -318,6 +338,16 @@ class NullgateVpnService : VpnService() {
                 .setAction(ACTION_ESTABLISH)
                 .putExtra(EXTRA_IP, ip)
                 .putExtra(EXTRA_MTU, mtu)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(i)
+            } else {
+                context.startService(i)
+            }
+        }
+
+        /** Promote the already-running service to the microphone FGS type. */
+        fun promoteForVoice(context: Context) {
+            val i = Intent(context, NullgateVpnService::class.java).setAction(ACTION_VOICE_ACTIVE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(i)
             } else {

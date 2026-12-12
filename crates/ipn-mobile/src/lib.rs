@@ -59,8 +59,6 @@ type Result<T> = std::result::Result<T, NullgateError>;
 pub struct MemberView {
     pub node_id: String,
     pub hostname: Option<String>,
-    pub label: Option<String>,
-    pub note: Option<String>,
     pub virtual_ip: Option<String>,
     pub local_ip: Option<String>,
     pub public_ip: Option<String>,
@@ -85,8 +83,6 @@ impl From<ipn_core::MemberView> for MemberView {
         MemberView {
             node_id: m.node_id,
             hostname: m.hostname,
-            label: m.label,
-            note: m.note,
             virtual_ip: m.virtual_ip,
             local_ip: m.local_ip,
             public_ip: m.public_ip,
@@ -193,13 +189,19 @@ pub struct RelayStatus {
 
 impl From<ipn_core::RelayServer> for RelayServer {
     fn from(s: ipn_core::RelayServer) -> Self {
-        RelayServer { url: s.url, token: s.token }
+        RelayServer {
+            url: s.url,
+            token: s.token,
+        }
     }
 }
 
 impl From<RelayServer> for ipn_core::RelayServer {
     fn from(s: RelayServer) -> Self {
-        ipn_core::RelayServer { url: s.url, token: s.token }
+        ipn_core::RelayServer {
+            url: s.url,
+            token: s.token,
+        }
     }
 }
 
@@ -273,6 +275,8 @@ pub trait EventListener: Send + Sync + 'static {
     fn on_tun_setup_required(&self, ip: String, mtu: u32);
     /// Routing is going away — tear down the `VpnService`.
     fn on_tun_teardown_required(&self);
+    /// An authenticated voice frame from a current network member.
+    fn on_voice_packet(&self, peer_id: String, payload: Vec<u8>);
 }
 
 // ---------------------------------------------------------------------------
@@ -331,6 +335,11 @@ impl MobileEngine {
     // --- Status / read-only ------------------------------------------------
 
     /// Full network + member snapshot for the UI. Errors if no network is active.
+    /// Broadcast one low-latency voice frame over authenticated mesh links.
+    pub fn broadcast_voice(&self, payload: Vec<u8>) -> Result<()> {
+        Ok(self.inner.engine.broadcast_voice(payload)?)
+    }
+
     pub fn status(&self) -> Result<NetworkStatus> {
         Ok(self
             .rt
@@ -341,7 +350,8 @@ impl MobileEngine {
     /// Whether a network is currently configured (joined/created), regardless of
     /// online state.
     pub fn has_network(&self) -> bool {
-        self.rt.block_on(async { self.inner.engine.has_network().await })
+        self.rt
+            .block_on(async { self.inner.engine.has_network().await })
     }
 
     /// This device's NodeId (hex) — the cryptographic identity other members trust.
@@ -385,8 +395,18 @@ impl MobileEngine {
     }
 
     /// Publish a bounded, authenticated Host/Guest profile and optional thumbnail.
-    pub fn set_shared_profile(&self, display_name: String, bio: String, avatar: Option<Vec<u8>>) -> Result<()> {
-        Ok(self.rt.block_on(async { self.inner.engine.set_shared_profile(display_name, bio, avatar).await })?)
+    pub fn set_shared_profile(
+        &self,
+        display_name: String,
+        bio: String,
+        avatar: Option<Vec<u8>>,
+    ) -> Result<()> {
+        Ok(self.rt.block_on(async {
+            self.inner
+                .engine
+                .set_shared_profile(display_name, bio, avatar)
+                .await
+        })?)
     }
 
     /// Leave the network entirely (forget the config + secrets; keep the device key).
@@ -465,7 +485,9 @@ impl MobileEngine {
 
     /// The current Peer-level join ticket.
     pub fn ticket(&self) -> Result<String> {
-        Ok(self.rt.block_on(async { self.inner.engine.ticket().await })?)
+        Ok(self
+            .rt
+            .block_on(async { self.inner.engine.ticket().await })?)
     }
 
     /// A single-use Controller-level join ticket (originator only).
@@ -477,9 +499,9 @@ impl MobileEngine {
 
     /// Toggle whether Peer join tickets are single-use.
     pub fn set_peer_ticket_single_use(&self, on: bool) -> Result<()> {
-        Ok(self.rt.block_on(async {
-            self.inner.engine.set_peer_ticket_single_use(on).await
-        })?)
+        Ok(self
+            .rt
+            .block_on(async { self.inner.engine.set_peer_ticket_single_use(on).await })?)
     }
 
     // --- Originator key ----------------------------------------------------
@@ -502,12 +524,9 @@ impl MobileEngine {
 
     /// Block inbound remote access to this device (one-way; outbound still works).
     pub fn set_remote_access_disabled(&self, disabled: bool) -> Result<()> {
-        Ok(self.rt.block_on(async {
-            self.inner
-                .engine
-                .set_remote_access_disabled(disabled)
-                .await
-        })?)
+        Ok(self
+            .rt
+            .block_on(async { self.inner.engine.set_remote_access_disabled(disabled).await })?)
     }
 
     /// Ask to be hidden from the member list (implies the inbound block).
@@ -515,20 +534,6 @@ impl MobileEngine {
         Ok(self
             .rt
             .block_on(async { self.inner.engine.set_hidden(hidden).await })?)
-    }
-
-    /// Set/clear a local-only friendly nickname for a member (never broadcast).
-    pub fn set_nickname(&self, node_id: String, name: Option<String>) -> Result<()> {
-        Ok(self
-            .rt
-            .block_on(async { self.inner.engine.set_nickname(&node_id, name).await })?)
-    }
-
-    /// Set/clear a local-only free-text note about a member (never broadcast).
-    pub fn set_note(&self, node_id: String, note: Option<String>) -> Result<()> {
-        Ok(self
-            .rt
-            .block_on(async { self.inner.engine.set_note(&node_id, note).await })?)
     }
 
     // --- Custom relay servers ---------------------------------------------
@@ -664,6 +669,9 @@ async fn event_bridge(inner: Arc<Inner>, mut rx: broadcast::Receiver<EngineEvent
                 inner.listener.on_tun_setup_required(ip, mtu)
             }
             Ok(EngineEvent::TunTeardownRequired) => inner.listener.on_tun_teardown_required(),
+            Ok(EngineEvent::VoicePacket { peer_id, payload }) => {
+                inner.listener.on_voice_packet(peer_id, payload)
+            }
             // We fell behind the broadcast buffer: collapse the gap into a single
             // refresh, since the UI re-queries full state on `on_changed`.
             Err(broadcast::error::RecvError::Lagged(_)) => inner.listener.on_changed(),

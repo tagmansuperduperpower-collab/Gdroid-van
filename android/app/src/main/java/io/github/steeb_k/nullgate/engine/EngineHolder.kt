@@ -56,8 +56,8 @@ object EngineHolder {
     private val _profiles = MutableStateFlow<List<LocalProfile>>(emptyList())
     val profiles: StateFlow<List<LocalProfile>> = _profiles.asStateFlow()
 
-    private val _activeProfileId = MutableStateFlow<String?>(null)
-    val activeProfileId: StateFlow<String?> = _activeProfileId.asStateFlow()
+    private val _activeProfile = MutableStateFlow(LocalProfile())
+    val activeProfile: StateFlow<LocalProfile> = _activeProfile.asStateFlow()
 
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
@@ -108,13 +108,6 @@ object EngineHolder {
     val toasts: SharedFlow<String> = _toasts.asSharedFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    val activeProfile: StateFlow<LocalProfile> = kotlinx.coroutines.flow.combine(
-        _profiles,
-        _activeProfileId,
-    ) { profiles, activeId ->
-        profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull() ?: LocalProfile()
-    }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, LocalProfile())
 
     // Engine callbacks can arrive in bursts (roster + presence + connection changes).
     // Keep one status read in flight and coalesce the burst instead of launching one
@@ -193,6 +186,10 @@ object EngineHolder {
                 // tears down the interface). Nothing to do but refresh the UI.
                 tunnelActive = false
                 refreshStatus()
+            }
+
+            override fun onVoicePacket(peerId: String, payload: ByteArray) {
+                VoiceChat.receiveFromPeer(peerId, payload)
             }
         }
         try {
@@ -444,6 +441,13 @@ object EngineHolder {
         userWantsOnline = online
         requireEngine().setOnline(online)
     }
+
+    /** Send one authenticated voice frame through the current mesh. */
+    fun broadcastVoice(payload: ByteArray) {
+        runCatching { requireEngine().broadcastVoice(payload) }
+            .onFailure { emit("Voice chat send failed: ${it.message}") }
+    }
+
     suspend fun deleteNetwork() = io { requireEngine().deleteNetwork() }
     suspend fun rotateNetwork(): String = io { requireEngine().rotateNetwork() }
     suspend fun setNetworkName(name: String) = io { requireEngine().setNetworkName(name) }
@@ -475,22 +479,9 @@ object EngineHolder {
         io { requireEngine().setRemoteAccessDisabled(disabled) }
 
     suspend fun setHidden(hidden: Boolean) = io { requireEngine().setHidden(hidden) }
-    suspend fun setNickname(nodeId: String, name: String?) =
-        io { requireEngine().setNickname(nodeId, name) }
-
-    suspend fun setNote(nodeId: String, note: String?) =
-        io { requireEngine().setNote(nodeId, note) }
-
     /** Save locally, then publish the active profile through authenticated P2P gossip. */
     fun saveProfile(context: Context, profile: LocalProfile) {
         val snapshot = LocalProfileStore.upsert(context, profile)
-        publishProfiles(snapshot)
-        publishSharedProfile(snapshot.active)
-    }
-
-    /** Switch the local identity and republish the active shared profile. */
-    fun setActiveProfile(context: Context, id: String) {
-        val snapshot = LocalProfileStore.setActive(context, id)
         publishProfiles(snapshot)
         publishSharedProfile(snapshot.active)
     }
@@ -501,11 +492,6 @@ object EngineHolder {
             runCatching { requireEngine().setSharedProfile(profile.displayName, profile.bio, bytes) }
                 .onFailure { emit(it.message ?: "Could not publish profile") }
         }
-    }
-
-    /** Delete a local profile. The store refuses to delete the last profile. */
-    fun deleteProfile(context: Context, id: String) {
-        publishProfiles(LocalProfileStore.delete(context, id))
     }
 
     suspend fun auditLog(): List<AuditEntry> = io { requireEngine().auditLog() }
@@ -540,7 +526,7 @@ object EngineHolder {
 
     private fun publishProfiles(snapshot: LocalProfileSnapshot) {
         _profiles.value = snapshot.profiles
-        _activeProfileId.value = snapshot.activeId
+        _activeProfile.value = snapshot.active
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
