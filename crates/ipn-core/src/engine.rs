@@ -2173,12 +2173,22 @@ async fn activate(inner: &Arc<Inner>, cfg: StoredConfig) -> Result<()> {
                                 p.hidden,
                                 p.ts,
                             );
+                            // A profile announcement can arrive before or after the
+                            // first heartbeat. Prefer the authenticated shared name
+                            // when it is already known, while retaining the hostname
+                            // as a useful fallback for the first join notification.
+                            let join_name = st
+                                .presence
+                                .get(&p.node_id)
+                                .and_then(|peer| peer.profile_name.clone())
+                                .filter(|name| !name.trim().is_empty())
+                                .unwrap_or_else(|| p.hostname.clone());
                             drop(st);
                             if first_seen && is_member {
                                 let _ = ti.events.send(EngineEvent::ChatMessage {
                                     sender_id: data_encoding::HEXLOWER.encode(&p.node_id),
                                     display_name: "Sistem".into(),
-                                    text: format!("{} ahli telah masuk", p.hostname),
+                                    text: format!("{} ahli telah masuk", join_name),
                                     timestamp: p.ts,
                                     system: true,
                                 });

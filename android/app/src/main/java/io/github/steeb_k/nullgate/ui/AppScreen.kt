@@ -73,6 +73,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -477,6 +478,9 @@ private fun ChatTab(status: NetworkStatus?) {
         } else {
             EngineHolder.setChatTyping(false)
         }
+    }
+    DisposableEffect(Unit) {
+        onDispose { EngineHolder.setChatTyping(false) }
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
