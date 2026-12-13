@@ -135,11 +135,10 @@ val jniLibsDir = file("src/main/jniLibs")
 val uniffiOutDir = layout.projectDirectory.dir("src/main/java")
 
 // ABIs to build, mapped to their Rust target triples. arm64 is primary (modern
-// phones); armeabi-v7a for older 32-bit devices; x86_64 for the emulator.
+// phones); armeabi-v7a is retained for older 32-bit devices.
 val abiToTriple = mapOf(
     "arm64-v8a" to "aarch64-linux-android",
     "armeabi-v7a" to "armv7-linux-androideabi",
-    "x86_64" to "x86_64-linux-android",
 )
 
 fun cargo(vararg args: String): List<String> =
