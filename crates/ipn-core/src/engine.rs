@@ -2086,10 +2086,22 @@ async fn activate(inner: &Arc<Inner>, cfg: StoredConfig) -> Result<()> {
                                 let st = ti.state.lock().await;
                                 st.roster.member(&p.node_id).is_some()
                             };
-                            let lifecycle_kind_ok = if p.node_id == originator_id {
-                                p.kind == "host"
-                            } else {
-                                p.kind == "guest"
+                            // The originator master key is not a network member's
+                            // device key.  Comparing p.node_id with originator_id
+                            // therefore rejected every legitimate host profile on
+                            // guests.  The genesis host is assigned the first usable
+                            // address (.2); use that roster fact to distinguish it
+                            // from ticket-joined devices while still requiring the
+                            // profile's own signature and roster membership above.
+                            let lifecycle_kind_ok = {
+                                let st = ti.state.lock().await;
+                                let host_ip = first_host(Ipv4Addr::from(
+                                    st.config.as_ref().map(|c| c.subnet).unwrap_or([0, 0, 0, 0]),
+                                ));
+                                st.roster.member(&p.node_id).is_some_and(|m| {
+                                    (m.virtual_ip.octets() == host_ip && p.kind == "host")
+                                        || (m.virtual_ip.octets() != host_ip && p.kind == "guest")
+                                })
                             };
                             if allowed && lifecycle_kind_ok {
                                 let mut st = ti.state.lock().await;

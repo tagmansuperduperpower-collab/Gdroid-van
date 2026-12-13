@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Mic
@@ -294,8 +295,6 @@ private fun HomeTab(status: NetworkStatus?, profile: LocalProfile, onNetwork: ()
         }
         item { ExpressiveInputBar("Configure your private network", onClick = onSettings) }
         item { VoiceChatCard(active = voiceActive, testing = voiceTesting, onClick = onVoiceChat, onTest = onVoiceTest) }
-        item { SectionLabel("Network overview") }
-        item { NetworkPreview(status, onNetwork) }
         item { ProfileSummary(profile, onProfile) }
     }
 }
@@ -333,8 +332,8 @@ private fun NeuralHero(title: String, subtitle: String, online: Boolean, onToggl
         elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
     ) {
         Column(Modifier.background(Brush.linearGradient(listOf(glow, Color.Transparent))).padding(22.dp)) {
-            Text(if (online) "CONNECTED SPACE" else "PRIVATE NETWORK", color = if (online) NeuralCyan else NeuralViolet, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(7.dp))
+            Text("PRIVATE NETWORK", color = if (online) NeuralCyan else NeuralViolet, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(5.dp))
             Text(title, color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))
             Spacer(Modifier.height(18.dp))
@@ -457,7 +456,7 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
     val speakingPeers by VoiceChat.speakingPeers.collectAsState()
     val localSpeaking by VoiceChat.localSpeaking.collectAsState()
     if (status == null) return EmptyState("Join a network to view member profiles")
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { item { Text("Member profiles", color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text("View names, roles, bios, avatars and online state shared by network members.", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) }; items(status.members, key = { it.nodeId }) { MemberCard(it, onMember, speakingPeers.contains(it.nodeId) || (it.isSelf && localSpeaking)) } }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { item { Text("Members list", color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text("View names, roles, bios, avatars and online state shared by network members.", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) }; items(status.members, key = { it.nodeId }) { MemberCard(it, onMember, speakingPeers.contains(it.nodeId) || (it.isSelf && localSpeaking)) } }
 }
 
 @Composable private fun MemberCard(m: MemberView, onMember: (MemberView) -> Unit, speaking: Boolean = false) {
@@ -466,7 +465,7 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
             Avatar(m.profileAvatar?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }, 52.dp, m.profileName ?: m.hostname ?: "?")
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text((m.profileName ?: m.hostname ?: m.nodeId.take(10)) + if (m.isSelf) "  (you)" else "", color = NeuralText, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(m.profileKind?.replaceFirstChar { it.uppercase() }, m.virtualIp, m.role.takeIf { it.isNotBlank() }).joinToString("  ·  "), color = NeuralCyan, style = MaterialTheme.typography.labelSmall)
+                Text(listOfNotNull(m.profileKind?.replaceFirstChar { it.uppercase() }, m.virtualIp, m.role.takeIf { it.isNotBlank() }).joinToString("  ·  "), color = NeuralCyan, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(m.profileBio.orEmpty().ifBlank { "No bio shared" }, color = NeuralMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -489,6 +488,7 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
         item { SettingButton("Network settings", "Rename, freeze, tickets and administration", Icons.Default.Lan, onClick = { onAction(Dialog.Settings) }) }
         item { SettingButton("Activity log", "Review authenticated network events", Icons.Default.Tune, onClick = { onAction(Dialog.AuditLog) }) }
         item { SettingButton("Relay servers", "Configure GVAN device-level relay fallback", Icons.Default.Settings, onClick = { onAction(Dialog.Relays) }) }
+        if (status?.isOriginator == true) item { SettingButton("Delete network", "Dissolve this network for every device", Icons.Default.Delete, onClick = { onAction(Dialog.Delete) }, accent = NeuralPink) }
         if (status != null) item { SettingButton("Leave network", "Disconnect this device from the current network", Icons.Default.Lan, onClick = { onAction(Dialog.Leave) }) }
     }
 }

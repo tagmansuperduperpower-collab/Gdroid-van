@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ArrayBlockingQueue
 import kotlin.math.abs
 
 /**
@@ -56,6 +57,8 @@ object VoiceChat {
     private var automaticGainControl: AutomaticGainControl? = null
     private var noiseSuppressor: NoiseSuppressor? = null
     private var captureJob: Job? = null
+    private var playbackJob: Job? = null
+    private var playbackQueue: ArrayBlockingQueue<ByteArray>? = null
 
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
@@ -112,6 +115,27 @@ object VoiceChat {
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
+        }.getOrNull() ?: runCatching {
+            // Some Android 9/10 vendor audio HALs reject LOW_LATENCY even though
+            // normal streaming playback is supported.  Falling back keeps voice
+            // usable on armeabi-v7a and older devices instead of failing start().
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(SAMPLE_RATE)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(maxOf(minPlay, FRAME_BYTES * 6))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
         }.getOrNull() ?: run {
             record.release()
             return false
@@ -119,6 +143,7 @@ object VoiceChat {
 
         recorder = record
         player = track
+        playbackQueue = ArrayBlockingQueue(4)
         // These are platform-provided voice effects. They process this app's mic
         // path only; they do not capture or unlock audio from other applications.
         echoCanceler = runCatching { AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
@@ -126,10 +151,24 @@ object VoiceChat {
         noiseSuppressor = runCatching { NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
         _active.value = true
         NullgateVpnService.promoteForVoice(context.applicationContext)
+        playbackJob = scope.launch {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            track.play()
+            while (isActive && _active.value) {
+                val next = playbackQueue?.poll()
+                if (next == null) {
+                    delay(4)
+                } else {
+                    // A dedicated audio worker avoids blocking the Rust callback
+                    // thread and avoids WRITE_NON_BLOCKING silently dropping quiet
+                    // frames when Android's output buffer is briefly full.
+                    runCatching { track.write(next, 0, next.size, AudioTrack.WRITE_BLOCKING) }
+                }
+            }
+        }
         captureJob = scope.launch {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             record.startRecording()
-            track.play()
             val frame = ByteArray(FRAME_BYTES)
             try {
                 while (isActive && _active.value) {
@@ -147,7 +186,6 @@ object VoiceChat {
             } finally {
                 _localSpeaking.value = false
                 runCatching { record.stop() }
-                runCatching { track.pause() }
             }
         }
         return true
@@ -158,12 +196,16 @@ object VoiceChat {
         _active.value = false
         captureJob?.cancel()
         captureJob = null
+        playbackJob?.cancel()
+        playbackJob = null
         speakingCleanupJob?.cancel()
         speakingCleanupJob = null
         peerActivity.clear()
         _speakingPeers.value = emptySet()
         recorder?.let { runCatching { it.release() } }
         player?.let { runCatching { it.release() } }
+        playbackQueue?.clear()
+        playbackQueue = null
         runCatching { echoCanceler?.release() }
         runCatching { automaticGainControl?.release() }
         runCatching { noiseSuppressor?.release() }
@@ -183,7 +225,14 @@ object VoiceChat {
             // prevent PCM clipping. This makes quiet peers easier to hear without
             // inflating packet size or introducing a buffering delay.
             val audible = amplifyForPlayback(payload)
-            runCatching { track.write(audible, 0, audible.size, AudioTrack.WRITE_NON_BLOCKING) }
+            // Keep at most four frames (~80 ms). If a device falls behind, drop
+            // the oldest frame rather than building unbounded latency.
+            playbackQueue?.let { queue ->
+                if (!queue.offer(audible)) {
+                    queue.poll()
+                    queue.offer(audible)
+                }
+            }
         }
     }
 
