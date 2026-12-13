@@ -46,6 +46,8 @@ object VoiceChat {
     val localSpeaking: StateFlow<Boolean> = _localSpeaking.asStateFlow()
     private val _testing = MutableStateFlow(false)
     val testing: StateFlow<Boolean> = _testing.asStateFlow()
+    private val _lastError = MutableStateFlow<String?>(null)
+    val lastError: StateFlow<String?> = _lastError.asStateFlow()
     private val _speakingPeers = MutableStateFlow<Set<String>>(emptySet())
     val speakingPeers: StateFlow<Set<String>> = _speakingPeers.asStateFlow()
     private val peerActivity = ConcurrentHashMap<String, Long>()
@@ -68,6 +70,7 @@ object VoiceChat {
     fun start(context: Context): Boolean {
         if (_active.value) return true
         if (!hasPermission(context)) return false
+        _lastError.value = null
 
         val minRecord = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
@@ -149,11 +152,26 @@ object VoiceChat {
         echoCanceler = runCatching { AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
         automaticGainControl = runCatching { AutomaticGainControl.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
         noiseSuppressor = runCatching { NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
+        // Start both endpoints before publishing active=true.  Android 9/10 HALs
+        // can reject either operation after construction; publishing first left
+        // the UI stuck ON while both worker coroutines had already died.
+        try {
+            record.startRecording()
+            check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                "microphone did not enter recording state"
+            }
+            track.play()
+            check(track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                "speaker did not enter playback state"
+            }
+        } catch (t: Throwable) {
+            fail("Voice chat could not start", t)
+            return false
+        }
         _active.value = true
         NullgateVpnService.promoteForVoice(context.applicationContext)
         playbackJob = scope.launch {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            track.play()
             while (isActive && _active.value) {
                 val next = playbackQueue?.poll()
                 if (next == null) {
@@ -162,20 +180,35 @@ object VoiceChat {
                     // A dedicated audio worker avoids blocking the Rust callback
                     // thread and avoids WRITE_NON_BLOCKING silently dropping quiet
                     // frames when Android's output buffer is briefly full.
-                    runCatching { track.write(next, 0, next.size, AudioTrack.WRITE_BLOCKING) }
+                    val written = runCatching {
+                        track.write(next, 0, next.size, AudioTrack.WRITE_BLOCKING)
+                    }.getOrElse {
+                        fail("Voice playback stopped", it)
+                        return@launch
+                    }
+                    if (written < 0) {
+                        fail("Voice playback stopped (code $written)", null)
+                        return@launch
+                    }
                 }
             }
         }
         captureJob = scope.launch {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            record.startRecording()
             val frame = ByteArray(FRAME_BYTES)
             try {
                 while (isActive && _active.value) {
                     var filled = 0
                     while (filled < frame.size && isActive && _active.value) {
                         val n = record.read(frame, filled, frame.size - filled)
-                        if (n <= 0) break
+                        if (n < 0) {
+                            fail("Microphone read failed (code $n)", null)
+                            return@launch
+                        }
+                        if (n == 0) {
+                            delay(2)
+                            continue
+                        }
                         filled += n
                     }
                     if (filled == frame.size) {
@@ -215,6 +248,11 @@ object VoiceChat {
         automaticGainControl = null
         noiseSuppressor = null
         _localSpeaking.value = false
+    }
+
+    private fun fail(message: String, cause: Throwable?) {
+        _lastError.value = cause?.message?.let { "$message: $it" } ?: message
+        stop()
     }
 
     /** Called by the authenticated Rust event bridge for a remote member frame. */

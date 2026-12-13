@@ -28,6 +28,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -62,6 +63,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -80,6 +83,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
@@ -128,6 +132,7 @@ fun AppScreen(
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(0) }
     var dialog by remember { mutableStateOf<Dialog?>(null) }
+    val isTablet = LocalConfiguration.current.screenWidthDp >= 600
     LaunchedEffect(incomingInvite) {
         incomingInvite?.let {
             dialog = Dialog.Join(it)
@@ -152,14 +157,16 @@ fun AppScreen(
         containerColor = NeuralNight,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            NavigationBar(containerColor = NeuralPanel.copy(alpha = .96f), tonalElevation = 0.dp) {
-                destinations.forEachIndexed { index, destination ->
-                    NavigationBarItem(
-                        selected = tab == index,
-                        onClick = { tab = index },
-                        icon = { Icon(destination.icon, contentDescription = destination.label) },
-                        label = { Text(destination.label) },
-                    )
+            if (!isTablet) {
+                NavigationBar(containerColor = NeuralPanel.copy(alpha = .96f), tonalElevation = 0.dp) {
+                    destinations.forEachIndexed { index, destination ->
+                        NavigationBarItem(
+                            selected = tab == index,
+                            onClick = { tab = index },
+                            icon = { Icon(destination.icon, contentDescription = destination.label) },
+                            label = { Text(destination.label) },
+                        )
+                    }
                 }
             }
         },
@@ -167,29 +174,44 @@ fun AppScreen(
         NeuralBackdrop(Modifier.fillMaxSize().padding(pad)) {
             Column(Modifier.fillMaxSize()) {
                 NeuralHeader(profile, status, onProfile = { dialog = Dialog.Profile })
-                AnimatedContent(
-                    targetState = tab,
-                    transitionSpec = {
-                        ((fadeIn(tween(220)) + scaleIn(initialScale = .94f) + slideInHorizontally { it / 7 }) togetherWith
-                            (fadeOut(tween(160)) + scaleOut(targetScale = .97f) + slideOutHorizontally { -it / 7 }))
-                            .using(SizeTransform(clip = false))
-                    },
-                    label = "fluid-dashboard-tab",
-                    modifier = Modifier
-                        .weight(1f)
-                        .pointerInput(tab) {
-                            var distance = 0f
-                            detectHorizontalDragGestures(
-                                onHorizontalDrag = { _, amount -> distance += amount },
-                                onDragEnd = {
-                                    if (abs(distance) > 72f) {
-                                        tab = (tab + if (distance < 0) 1 else -1).coerceIn(0, destinations.lastIndex)
-                                    }
-                                },
-                            )
-                        },
-                ) { selected ->
-                    when (selected) {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val tablet = maxWidth >= 600.dp
+                    Row(Modifier.fillMaxSize()) {
+                        if (tablet) {
+                            NavigationRail(containerColor = NeuralPanel.copy(alpha = .96f)) {
+                                destinations.forEachIndexed { index, destination ->
+                                    NavigationRailItem(
+                                        selected = tab == index,
+                                        onClick = { tab = index },
+                                        icon = { Icon(destination.icon, contentDescription = destination.label) },
+                                        label = { Text(destination.label) },
+                                    )
+                                }
+                            }
+                        }
+                        AnimatedContent(
+                            targetState = tab,
+                            transitionSpec = {
+                                ((fadeIn(tween(220)) + scaleIn(initialScale = .94f) + slideInHorizontally { it / 7 }) togetherWith
+                                    (fadeOut(tween(160)) + scaleOut(targetScale = .97f) + slideOutHorizontally { -it / 7 }))
+                                    .using(SizeTransform(clip = false))
+                            },
+                            label = "fluid-dashboard-tab",
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(if (tablet) Modifier else Modifier.pointerInput(tab) {
+                                    var distance = 0f
+                                    detectHorizontalDragGestures(
+                                        onHorizontalDrag = { _, amount -> distance += amount },
+                                        onDragEnd = {
+                                            if (abs(distance) > 72f) {
+                                                tab = (tab + if (distance < 0) 1 else -1).coerceIn(0, destinations.lastIndex)
+                                            }
+                                        },
+                                    )
+                                }),
+                        ) { selected ->
+                            when (selected) {
                         0 -> HomeTab(
                             status = status,
                             profile = profile,
@@ -212,6 +234,8 @@ fun AppScreen(
                         )
                         2 -> MembersTab(status, onMember = { dialog = Dialog.MemberDetail(it) })
                         else -> SettingsTab(status, onAction = { dialog = it }, onVoiceChat = onVoiceChat, onVoiceTest = onVoiceTest)
+                            }
+                        }
                     }
                 }
                 Text(
@@ -302,6 +326,7 @@ private fun HomeTab(status: NetworkStatus?, profile: LocalProfile, onNetwork: ()
 @Composable
 private fun VoiceChatCard(active: Boolean, testing: Boolean, onClick: () -> Unit, onTest: () -> Unit) {
     val accent by animateColorAsState(if (active) Color(0xFF63F5B0) else NeuralPink, tween(420), label = "voice-accent")
+    val voiceError by VoiceChat.lastError.collectAsState()
     Card(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).animateContentSize(),
         shape = RoundedCornerShape(24.dp),
@@ -318,6 +343,9 @@ private fun VoiceChatCard(active: Boolean, testing: Boolean, onClick: () -> Unit
             Text(if (active) "ON" else "OFF", color = accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
         }
         TextButton(onClick = onTest, modifier = Modifier.padding(start = 58.dp, bottom = 6.dp)) { Text(if (testing) "Testing…" else "Test voice chat") }
+        voiceError?.let {
+            Text(it, color = NeuralPink, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 58.dp, end = 16.dp, bottom = 10.dp))
+        }
     }
 }
 
