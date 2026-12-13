@@ -277,6 +277,17 @@ pub trait EventListener: Send + Sync + 'static {
     fn on_tun_teardown_required(&self);
     /// An authenticated voice frame from a current network member.
     fn on_voice_packet(&self, peer_id: String, payload: Vec<u8>);
+    /// A signed text-only chat message from a current network member.
+    fn on_chat_message(
+        &self,
+        sender_id: String,
+        display_name: String,
+        text: String,
+        timestamp: u64,
+        system: bool,
+    );
+    /// An ephemeral typing indicator from a current network member.
+    fn on_chat_typing(&self, sender_id: String, display_name: String, typing: bool);
 }
 
 // ---------------------------------------------------------------------------
@@ -338,6 +349,21 @@ impl MobileEngine {
     /// Broadcast one low-latency voice frame over authenticated mesh links.
     pub fn broadcast_voice(&self, payload: Vec<u8>) -> Result<()> {
         Ok(self.inner.engine.broadcast_voice(payload)?)
+    }
+
+    /// Send a text-only message to the network chat. Media and file payloads have
+    /// no mobile-engine API and therefore cannot be sent through this feature.
+    pub fn send_chat_message(&self, text: String) -> Result<()> {
+        Ok(self
+            .rt
+            .block_on(async { self.inner.engine.broadcast_chat_message(text).await })?)
+    }
+
+    /// Broadcast the current typing state; this is transient and not chat history.
+    pub fn set_chat_typing(&self, typing: bool) -> Result<()> {
+        Ok(self
+            .rt
+            .block_on(async { self.inner.engine.broadcast_chat_typing(typing).await })?)
     }
 
     pub fn status(&self) -> Result<NetworkStatus> {
@@ -672,6 +698,22 @@ async fn event_bridge(inner: Arc<Inner>, mut rx: broadcast::Receiver<EngineEvent
             Ok(EngineEvent::VoicePacket { peer_id, payload }) => {
                 inner.listener.on_voice_packet(peer_id, payload)
             }
+            Ok(EngineEvent::ChatMessage {
+                sender_id,
+                display_name,
+                text,
+                timestamp,
+                system,
+            }) => inner
+                .listener
+                .on_chat_message(sender_id, display_name, text, timestamp, system),
+            Ok(EngineEvent::ChatTyping {
+                sender_id,
+                display_name,
+                typing,
+            }) => inner
+                .listener
+                .on_chat_typing(sender_id, display_name, typing),
             // We fell behind the broadcast buffer: collapse the gap into a single
             // refresh, since the UI re-queries full state on `on_changed`.
             Err(broadcast::error::RecvError::Lagged(_)) => inner.listener.on_changed(),

@@ -43,6 +43,13 @@
 All notable changes to Nullgate. Format follows [Keep a Changelog](https://keepachangelog.com).
 Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 
+## [2.0.0] - 2026-12-14
+
+- **Chat teks-only:** halaman Members ditukar menjadi Chat, menggunakan authenticated private P2P gossip.
+- Semua ahli network boleh melihat dan membalas mesej; hanya teks dihantar (tiada file, foto, video atau voice message).
+- Nama pengirim dipaparkan, setiap ahli mendapat warna bubble yang konsisten, dan typing indicator `typing . . .` ditunjukkan secara live.
+- Mesej sistem memberitahu semua ahli apabila ahli baharu masuk ke network.
+
 ## [Unreleased]
 
 ## [1.3.0] - 2026-12-12

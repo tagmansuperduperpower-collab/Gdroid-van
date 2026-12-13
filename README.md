@@ -29,6 +29,16 @@ Sham ingin menambah fitur berikut secara berperingkat:
 
 Roadmap ini boleh berubah mengikut keperluan komuniti dan keadaan pembangunan projek.
 
+## Chat teks-only (v2.0.0)
+
+Halaman **Members** kini menjadi **Chat** untuk ahli network yang sudah masuk. Semua ahli boleh
+melihat dan membalas mesej teks melalui sambungan P2P yang disahkan. Setiap mesej memaparkan nama
+penghantar dan warna bubble yang konsisten; `typing . . .` muncul apabila ahli lain sedang menaip.
+
+Chat ini sengaja hanya menyokong teks: fail, foto, video dan voice message tidak boleh dihantar.
+Apabila ahli baharu masuk, semua ahli yang sedang berada dalam network akan melihat notis
+`(nama) ahli telah masuk`.
+
 ## Cara Sham membina APK
 
 Keperluan utama:

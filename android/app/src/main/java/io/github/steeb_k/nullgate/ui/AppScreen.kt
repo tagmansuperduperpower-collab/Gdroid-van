@@ -47,10 +47,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
@@ -58,10 +60,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -142,7 +146,7 @@ fun AppScreen(
         listOf(
             NavDestination("Home", Icons.Default.Home),
             NavDestination("Network", Icons.Default.Lan),
-            NavDestination("Members", Icons.Default.People),
+            NavDestination("Chat", Icons.Default.Chat),
             NavDestination("Settings", Icons.Default.Tune),
         )
     }
@@ -209,7 +213,7 @@ fun AppScreen(
                             onJoin = { dialog = Dialog.Join() },
                             onAddFriend = { dialog = Dialog.FriendInvite },
                         )
-                        2 -> MembersTab(status, onMember = { dialog = Dialog.MemberDetail(it) })
+                        2 -> ChatTab(status)
                         else -> SettingsTab(status, onAction = { dialog = it }, onVoiceChat = onVoiceChat, onVoiceTest = onVoiceTest)
                     }
                 }
@@ -453,11 +457,93 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
     }
 }
 
-@Composable private fun MembersTab(status: NetworkStatus?, onMember: (MemberView) -> Unit) {
-    val speakingPeers by VoiceChat.speakingPeers.collectAsState()
-    val localSpeaking by VoiceChat.localSpeaking.collectAsState()
-    if (status == null) return EmptyState("Join a network to view member profiles")
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { item { Text("Member profiles", color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text("View names, roles, bios, avatars and online state shared by network members.", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) }; items(status.members, key = { it.nodeId }) { MemberCard(it, onMember, speakingPeers.contains(it.nodeId) || (it.isSelf && localSpeaking)) } }
+@Composable
+private fun ChatTab(status: NetworkStatus?) {
+    val messages by EngineHolder.chatMessages.collectAsState()
+    val typingUsers by EngineHolder.typingUsers.collectAsState()
+    val listState = rememberLazyListState()
+    var draft by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+
+    if (status == null) return EmptyState("Join a network to enter the chat")
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    }
+    LaunchedEffect(draft) {
+        if (draft.isNotBlank()) {
+            EngineHolder.setChatTyping(true)
+            kotlinx.coroutines.delay(1200)
+            EngineHolder.setChatTyping(false)
+        } else {
+            EngineHolder.setChatTyping(false)
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
+            Text("Chat", color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text("Text-only group chat · ${status.members.size} ahli", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium)
+        }
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(messages, key = { "${it.timestamp}-${it.senderId}-${it.text.hashCode()}" }) { item ->
+                ChatBubble(item, own = item.senderId == status.selfNodeId)
+            }
+        }
+        if (typingUsers.isNotEmpty()) {
+            Text(
+                text = typingUsers.values.joinToString(", ") + " typing . . .",
+                color = NeuralCyan,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
+            )
+        }
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it.take(2000) },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Tulis mesej…") },
+                maxLines = 4,
+                singleLine = false,
+                shape = RoundedCornerShape(24.dp),
+            )
+            IconButton(
+                onClick = {
+                    val text = draft.trim()
+                    if (text.isNotEmpty()) {
+                        EngineHolder.sendChatMessage(text)
+                        draft = ""
+                        scope.launch { if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex) }
+                    }
+                },
+                enabled = draft.trim().isNotEmpty(),
+                modifier = Modifier.padding(start = 6.dp, bottom = 4.dp).size(52.dp).clip(CircleShape).background(NeuralCyan),
+            ) { Icon(Icons.Default.Send, contentDescription = "Send message", tint = NeuralNight) }
+        }
+    }
+}
+
+@Composable
+private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean) {
+    if (item.system) {
+        Text(item.text, color = NeuralMuted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        return
+    }
+    val colors = listOf(Color(0xFF244B68), Color(0xFF4B376E), Color(0xFF315C51), Color(0xFF70435D), Color(0xFF65522E))
+    val tint = colors[(item.senderId.hashCode() and Int.MAX_VALUE) % colors.size]
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (own) Arrangement.End else Arrangement.Start) {
+        Surface(color = if (own) Color(0xFF1F6A65) else tint, shape = RoundedCornerShape(18.dp, 18.dp, if (own) 4.dp else 18.dp, if (own) 18.dp else 4.dp), tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth(.86f)) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
+                Text(if (own) "${item.displayName} (you)" else item.displayName, color = NeuralCyan, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(item.text, color = NeuralText, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+    }
 }
 
 @Composable private fun MemberCard(m: MemberView, onMember: (MemberView) -> Unit, speaking: Boolean = false) {
