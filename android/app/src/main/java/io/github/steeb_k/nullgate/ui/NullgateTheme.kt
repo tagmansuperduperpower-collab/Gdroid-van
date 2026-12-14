@@ -6,32 +6,41 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-private val NeuralDarkColors = darkColorScheme(
-    primary = Color(0xFF72E7FF),
-    onPrimary = Color(0xFF003640),
-    primaryContainer = Color(0xFF164D5A),
-    onPrimaryContainer = Color(0xFFB8F2FF),
-    secondary = Color(0xFFB99AFF),
-    onSecondary = Color(0xFF27124F),
-    secondaryContainer = Color(0xFF493375),
-    onSecondaryContainer = Color(0xFFE9DDFF),
-    tertiary = Color(0xFFFF8EC8),
-    onTertiary = Color(0xFF4A0029),
-    tertiaryContainer = Color(0xFF71104A),
-    onTertiaryContainer = Color(0xFFFFD9E9),
-    background = Color(0xFF070A18),
-    onBackground = Color(0xFFF5F5FF),
-    surface = Color(0xFF111832),
-    onSurface = Color(0xFFF5F5FF),
-    surfaceVariant = Color(0xFF28304D),
-    onSurfaceVariant = Color(0xFFABB8DD),
-    outline = Color(0xFF69759D),
+// ---------------------------------------------------------------------------
+// GVAN "Aurora" — next-generation fluid UI palette.
+// A deep space backdrop washed with aurora gradients; accents stay in the
+// cyan / violet / mint family so existing color semantics (online, muted,
+// warning) remain recognizable to 1.9.x users.
+// ---------------------------------------------------------------------------
+
+private val AuroraColors = darkColorScheme(
+    primary = Color(0xFF6DF2D8),            // aurora mint-cyan
+    onPrimary = Color(0xFF002B24),
+    primaryContainer = Color(0xFF0F4F47),
+    onPrimaryContainer = Color(0xFFB8FFF2),
+    secondary = Color(0xFF9DB4FF),          // soft periwinkle
+    onSecondary = Color(0xFF102454),
+    secondaryContainer = Color(0xFF2A3F74),
+    onSecondaryContainer = Color(0xFFDCE4FF),
+    tertiary = Color(0xFFFFB86B),           // warm dusk orange
+    onTertiary = Color(0xFF4A2400),
+    tertiaryContainer = Color(0xFF6B3A10),
+    onTertiaryContainer = Color(0xFFFFDCC2),
+    error = Color(0xFFFF8EC8),
+    onError = Color(0xFF4A0029),
+    background = Color(0xFF060913),
+    onBackground = Color(0xFFF4F6FF),
+    surface = Color(0xFF0D1426),
+    onSurface = Color(0xFFF4F6FF),
+    surfaceVariant = Color(0xFF1B2540),
+    onSurfaceVariant = Color(0xFFA9B6D6),
+    outline = Color(0xFF5C6890),
 )
 
 @Composable
 fun NullgateTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = NeuralDarkColors,
+        colorScheme = AuroraColors,
         typography = Typography(),
         content = content,
     )
