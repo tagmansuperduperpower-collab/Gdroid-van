@@ -1,9 +1,14 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Compose draws the real UI; this base theme just configures the splash /
-         window background and status-bar handling before Compose takes over. -->
-    <style name="Theme.Nullgate" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/white</item>
-        <!-- System-bar colors/icon contrast are handled at runtime by
-             enableEdgeToEdge() (auto light/dark). -->
+         window background and system-bar handling before Compose takes over.
+         It used to be a Light Material theme with a white window background:
+         that flashed a white rectangle over the dark UI on every launch (and
+         showed through the rounded corners of the dialog windows). -->
+    <style name="Theme.Nullgate" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/neural_night</item>
+        <item name="android:colorBackground">@color/neural_night</item>
+        <item name="android:statusBarColor">@color/neural_night</item>
+        <item name="android:navigationBarColor">@color/neural_night</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 </resources>

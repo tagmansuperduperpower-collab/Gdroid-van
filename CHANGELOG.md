@@ -1,10 +1,14 @@
-## 1.9.2 — Hotfix (in testing)
+## 1.9.3 — Hotfix (in testing)
 
 - Profile: a profile saved before joining or creating a network is now kept by the engine and announced once a network is up. The save used to fail with "no network", so the other side kept showing an empty profile card until the editor was opened again.
 - Profile: the Host/Guest role is now derived when the profile is announced, not when it was saved. A device that created the network after saving its profile used to broadcast the wrong role, which the peer rejects.
 - Android build: the release now ships both per-ABI APKs (`arm64-v8a` and `armeabi-v7a`). A split build produces no universal `app-release.apk`, so the old packaging step could never find its file.
 - Chat: sending a message and the typing indicator no longer run the blocking UniFFI broadcast on the Compose thread. A slow radio used to freeze the input, and a failed broadcast looked like a dead chat.
 - Voice: incoming frames are always played; they were gated on a loudness threshold, which cut quiet speech mid-sentence (the "voice sounds broken / unclear" reports). The level now only drives the speaking indicator.
+- UI: the Credit line ("made by sham …") moved out of the bottom of every screen and now appears only at the end of the Control center.
+- UI: the Members empty state now reads "Join a network to view members list" (was "member profiles").
+- UI: Voice chat and Test voice chat were removed from Home; both live only in the Control center.
+- UI: replaced the white window background + Light base theme with the dark Compose surface colour, so the white flash/rectangle over the dark UI on launch (and behind dialog corners) is gone.
 - Rejoin: a join with a network still stored now clears the stored (dead) network first instead of failing with "this device already belongs to a network". A guest removed — or a network deleted — while it was offline never saw the roster change, so it could never come back.
 
 ## 1.9.0 — In development

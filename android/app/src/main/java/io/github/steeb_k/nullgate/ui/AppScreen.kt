@@ -77,7 +77,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -228,8 +227,6 @@ fun AppScreen(
                             onSettings = { tab = 4 },
                             onProfile = { dialog = Dialog.Profile },
                             onToggle = { runAction { EngineHolder.setOnline(it) } },
-                            onVoiceChat = onVoiceChat,
-                            onVoiceTest = onVoiceTest,
                         )
                         1 -> NetworkTab(
                             status, profile, pendingJoins, needsConsent, onEnableRouting,
@@ -248,13 +245,6 @@ fun AppScreen(
                         }
                     }
                 }
-                Text(
-                    "This was made by sham and as the owner of the nullgate discord community server",
-                    color = NeuralMuted,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp),
-                    maxLines = 2,
-                )
             }
         }
     }
@@ -315,9 +305,7 @@ private fun NeuralHeader(profile: LocalProfile, status: NetworkStatus?, onProfil
 }
 
 @Composable
-private fun HomeTab(status: NetworkStatus?, profile: LocalProfile, onNetwork: () -> Unit, onSettings: () -> Unit, onProfile: () -> Unit, onToggle: (Boolean) -> Unit, onVoiceChat: () -> Unit, onVoiceTest: () -> Unit) {
-    val voiceActive by VoiceChat.active.collectAsState()
-    val voiceTesting by VoiceChat.testing.collectAsState()
+private fun HomeTab(status: NetworkStatus?, profile: LocalProfile, onNetwork: () -> Unit, onSettings: () -> Unit, onProfile: () -> Unit, onToggle: (Boolean) -> Unit) {
     val listState = rememberLazyListState()
     val scrollFraction by remember { derivedStateOf { ((listState.firstVisibleItemIndex * .38f) + listState.firstVisibleItemScrollOffset / 680f).coerceIn(0f, 1f) } }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
@@ -335,34 +323,7 @@ private fun HomeTab(status: NetworkStatus?, profile: LocalProfile, onNetwork: ()
             )
         }
         item { ExpressiveInputBar("Configure your private network", onClick = onSettings) }
-        item { VoiceChatCard(active = voiceActive, testing = voiceTesting, onClick = onVoiceChat, onTest = onVoiceTest) }
         item { ProfileSummary(profile, onProfile) }
-    }
-}
-
-@Composable
-private fun VoiceChatCard(active: Boolean, testing: Boolean, onClick: () -> Unit, onTest: () -> Unit) {
-    val accent by animateColorAsState(if (active) Color(0xFF63F5B0) else NeuralPink, tween(420), label = "voice-accent")
-    val voiceError by VoiceChat.lastError.collectAsState()
-    Card(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).animateContentSize(),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = NeuralPanelBright.copy(alpha = .88f)),
-    ) {
-        Row(Modifier.padding(17.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(accent.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Mic, contentDescription = null, tint = accent)
-            }
-            Column(Modifier.weight(1f).padding(start = 13.dp)) {
-                Text("Voice chat", color = NeuralText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(if (active) "Microphone live · tap to mute" else "Talk with authenticated network members", color = NeuralMuted, style = MaterialTheme.typography.bodySmall)
-            }
-            Text(if (active) "ON" else "OFF", color = accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-        }
-        TextButton(onClick = onTest, modifier = Modifier.padding(start = 58.dp, bottom = 6.dp)) { Text(if (testing) "Testing…" else "Test voice chat") }
-        voiceError?.let {
-            Text(it, color = NeuralPink, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 58.dp, end = 16.dp, bottom = 10.dp))
-        }
     }
 }
 
@@ -594,7 +555,7 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean) {
 @Composable private fun MembersTab(status: NetworkStatus?, onMember: (MemberView) -> Unit) {
     val speakingPeers by VoiceChat.speakingPeers.collectAsState()
     val localSpeaking by VoiceChat.localSpeaking.collectAsState()
-    if (status == null) return EmptyState("Join a network to view member profiles")
+    if (status == null) return EmptyState("Join a network to view members list")
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { item { Text("Members list", color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text("View names, roles, bios, avatars and online state shared by network members.", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp)) }; items(status.members, key = { it.nodeId }) { MemberCard(it, onMember, speakingPeers.contains(it.nodeId) || (it.isSelf && localSpeaking)) } }
 }
 
@@ -656,6 +617,15 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean) {
             )
         }
         if (status != null) item { SettingButton("Leave network", "Disconnect this device from the current network", Icons.Default.Lan, onClick = { onAction(Dialog.Leave) }) }
+        item {
+            Text(
+                "Credit · made by sham, owner of the Nullgate Discord community",
+                color = NeuralMuted.copy(alpha = .8f),
+                style = MaterialTheme.typography.labelSmall,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
+            )
+        }
     }
 }
 

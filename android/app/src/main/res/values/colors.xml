@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Compose surface colour. The window uses it before Compose draws its
+         first frame, so it must match (see themes.xml). -->
+    <color name="neural_night">#FF070A18</color>
+</resources>
