@@ -4,7 +4,8 @@
 - Profile: the Host/Guest role is now derived when the profile is announced, not when it was saved. A device that created the network after saving its profile used to broadcast the wrong role, which the peer rejects.
 - Android build: the release now ships both per-ABI APKs (`arm64-v8a` and `armeabi-v7a`). A split build produces no universal `app-release.apk`, so the old packaging step could never find its file.
 - Chat: sending a message and the typing indicator no longer run the blocking UniFFI broadcast on the Compose thread. A slow radio used to freeze the input, and a failed broadcast looked like a dead chat.
-- Voice: incoming frames are always played. They were previously gated on a loudness threshold, which cut quiet speech mid-sentence (the "voice sounds broken / unclear" reports); the level now only drives the speaking indicator.
+- Voice: incoming frames are always played; they were gated on a loudness threshold, which cut quiet speech mid-sentence (the "voice sounds broken / unclear" reports). The level now only drives the speaking indicator.
+- Rejoin: a join with a network still stored now clears the stored (dead) network first instead of failing with "this device already belongs to a network". A guest removed — or a network deleted — while it was offline never saw the roster change, so it could never come back.
 
 ## 1.9.0 — In development
 

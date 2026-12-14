@@ -1094,11 +1094,20 @@ impl Engine {
         let hostname = hostname.trim().chars().take(64).collect::<String>();
         anyhow::ensure!(!hostname.is_empty(), "join hostname can't be empty");
         let ticket = Ticket::decode(ticket_str)?;
-        {
+        let had_config = {
             let st = self.inner.state.lock().await;
-            if st.config.is_some() {
-                bail!("this device already belongs to a network");
-            }
+            st.config.is_some()
+        };
+        if had_config {
+            // A join request while a network is still stored means the stored one
+            // is dead from this device's point of view: it was removed (or the
+            // network was deleted) while it was offline, so it never saw the
+            // roster change that clears the config on self-eviction. Retrying used
+            // to fail with "this device already belongs to a network", which left
+            // the device permanently unable to come back — the reported "guest
+            // can't rejoin after being removed" bug.
+            tracing::info!("join requested while a network was stored — clearing it first");
+            teardown(&self.inner).await;
         }
         let secret = ticket.secret();
         // Store a provisional config and open the shared roster doc.
