@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -87,6 +88,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -107,6 +109,9 @@ import kotlin.math.abs
 import io.github.steeb_k.nullgate.engine.EngineHolder
 import io.github.steeb_k.nullgate.engine.LocalProfile
 import io.github.steeb_k.nullgate.engine.VoiceChat
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import uniffi.ipn_mobile.MemberView
 import uniffi.ipn_mobile.NetworkStatus
@@ -248,13 +253,6 @@ fun AppScreen(
                         }
                     }
                 }
-                Text(
-                    "This was made by sham and as the owner of the nullgate discord community server",
-                    color = NeuralMuted,
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp),
-                    maxLines = 2,
-                )
             }
         }
     }
@@ -265,36 +263,38 @@ fun AppScreen(
 @Composable
 private fun NeuralBackdrop(backgroundBase64: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val transition = rememberInfiniteTransition(label = "neural-gradient")
-    val drift by transition.animateFloat(
+    // Keep the animation as a State and read it only inside drawBehind: reading it in
+    // composition (as this used to) meant the whole dashboard — and the decoded
+    // background JPEG — was redone on every animation frame, which was the app's
+    // biggest source of jank and battery drain.
+    val drift = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(9000), RepeatMode.Reverse),
         label = "gradient-drift",
     )
+    val backdrop = remember(backgroundBase64) { backgroundBase64?.let { decodeAvatar(it) } }
     Box(
-        modifier
-            .background(
+        modifier.drawBehind {
+            val d = drift.value
+            drawRect(
                 Brush.linearGradient(
                     colors = listOf(NeuralNight, Color(0xFF111A3B), Color(0xFF211536), NeuralNight),
-                    start = androidx.compose.ui.geometry.Offset(drift * 900f, 0f),
-                    end = androidx.compose.ui.geometry.Offset(900f - drift * 500f, 1500f),
+                    start = androidx.compose.ui.geometry.Offset(d * 900f, 0f),
+                    end = androidx.compose.ui.geometry.Offset(900f - d * 500f, 1500f),
                 )
             )
-            .drawBehind {
-                drawRect(
-                    Brush.radialGradient(
-                        colors = listOf(NeuralCyan.copy(alpha = .10f), Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(size.width * drift, size.height * .18f),
-                        radius = maxOf(size.width, size.height) * .72f,
-                    )
+            drawRect(
+                Brush.radialGradient(
+                    colors = listOf(NeuralCyan.copy(alpha = .10f), Color.Transparent),
+                    center = androidx.compose.ui.geometry.Offset(size.width * d, size.height * .18f),
+                    radius = maxOf(size.width, size.height) * .72f,
                 )
-            }
-            .graphicsLayer { alpha = .999f },
+            )
+        },
     ) {
-        backgroundBase64?.let { encoded ->
-            decodeAvatar(encoded)?.let { bitmap ->
-                Image(bitmap, "App background", Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .20f)
-            }
+        backdrop?.let { bitmap ->
+            Image(bitmap, "App background", Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .20f)
         }
         Column(Modifier.fillMaxSize(), content = content)
     }
@@ -302,6 +302,8 @@ private fun NeuralBackdrop(backgroundBase64: String?, modifier: Modifier = Modif
 
 @Composable
 private fun NeuralHeader(profile: LocalProfile, status: NetworkStatus?, onProfile: () -> Unit) {
+    // Decoded once per avatar, not on every status tick.
+    val avatar = remember(profile.avatarBase64) { profile.avatarBase64?.let { decodeAvatar(it) } }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -310,7 +312,7 @@ private fun NeuralHeader(profile: LocalProfile, status: NetworkStatus?, onProfil
             Text("Gdroid van", color = NeuralText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(if (status?.online == true) "ONLINE" else "STANDBY", color = if (status?.online == true) NeuralCyan else NeuralMuted, style = MaterialTheme.typography.labelSmall)
         }
-        Avatar(profile.avatarBase64?.let { decodeAvatar(it) }, 46.dp, profile.displayName, onProfile)
+        Avatar(avatar, 46.dp, profile.displayName, onProfile)
     }
 }
 
@@ -419,9 +421,10 @@ private fun NetworkPreview(status: NetworkStatus?, onClick: () -> Unit) {
 
 @Composable
 private fun ProfileSummary(profile: LocalProfile, onClick: () -> Unit) {
+    val avatar = remember(profile.avatarBase64) { profile.avatarBase64?.let { decodeAvatar(it) } }
     GlassCard(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(profile.avatarBase64?.let { decodeAvatar(it) }, 50.dp, profile.displayName)
+            Avatar(avatar, 50.dp, profile.displayName)
             Column(Modifier.padding(start = 13.dp).weight(1f)) {
                 Text("Active identity", color = NeuralMuted, style = MaterialTheme.typography.labelSmall)
                 Text(profile.displayName.ifBlank { "Unnamed profile" }, color = NeuralText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -447,13 +450,14 @@ private fun NetworkTab(status: NetworkStatus?, profile: LocalProfile, pending: L
 
 @Composable
 private fun NetworkHero(status: NetworkStatus, profile: LocalProfile, needsConsent: Boolean, onEnableRouting: () -> Unit, onToggle: (Boolean) -> Unit, onAddFriend: () -> Unit) {
+    val avatar = remember(profile.avatarBase64) { profile.avatarBase64?.let { decodeAvatar(it) } }
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(profile.avatarBase64?.let { decodeAvatar(it) }, 66.dp, profile.displayName)
+            Avatar(avatar, 66.dp, profile.displayName)
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 Text(status.name, color = NeuralText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(profile.displayName.ifBlank { "Unnamed profile" }, color = NeuralCyan, style = MaterialTheme.typography.titleMedium)
-                Text("${profile.kind.label} · ${profile.bio.ifBlank { "No bio yet" }}", color = NeuralMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${if (status.isOriginator) "Host" else "Guest"} · ${profile.bio.ifBlank { "No bio yet" }}", color = NeuralMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         Text("${status.members.size} devices  ·  ${status.selfIp ?: "No virtual IP"}", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
@@ -504,20 +508,29 @@ private fun ChatTab(status: NetworkStatus?) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
+    var sendError by remember { mutableStateOf<String?>(null) }
+    var sending by remember { mutableStateOf(false) }
 
     if (status == null) return EmptyState("Join a network to enter the chat")
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
-    LaunchedEffect(draft) {
-        if (draft.isBlank()) {
-            EngineHolder.setChatTyping(false)
-        } else {
-            EngineHolder.setChatTyping(true)
-            kotlinx.coroutines.delay(1200)
-            EngineHolder.setChatTyping(false)
-        }
+    // Debounced typing state: this used to broadcast on every keystroke (a gossip
+    // frame per character, each one blocking the UI thread), which both spammed the
+    // network and made typing stutter.
+    LaunchedEffect(Unit) {
+        snapshotFlow { draft.isNotBlank() }
+            .distinctUntilChanged()
+            .collectLatest { typing ->
+                if (typing) {
+                    EngineHolder.setChatTyping(true)
+                    delay(2_500)
+                    EngineHolder.setChatTyping(false)
+                } else {
+                    EngineHolder.setChatTyping(false)
+                }
+            }
     }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -531,7 +544,9 @@ private fun ChatTab(status: NetworkStatus?) {
             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(messages, key = { "${it.timestamp}-${it.senderId}-${it.text.hashCode()}" }) { item ->
+            // The index keeps keys unique: identical text sent twice in the same
+            // millisecond used to produce a duplicate key, which crashes a LazyColumn.
+            itemsIndexed(messages, key = { index, item -> "$index-${item.timestamp}-${item.senderId}" }) { _, item ->
                 ChatBubble(item, own = item.senderId == status.selfNodeId)
             }
         }
@@ -543,10 +558,26 @@ private fun ChatTab(status: NetworkStatus?) {
                 modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
             )
         }
+        if (!status.online) {
+            Text(
+                "Go online to send messages",
+                color = NeuralPink,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
+            )
+        }
+        sendError?.let {
+            Text(
+                it,
+                color = NeuralPink,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
+            )
+        }
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
             OutlinedTextField(
                 value = draft,
-                onValueChange = { draft = it.take(2000) },
+                onValueChange = { draft = it.take(2000); sendError = null },
                 modifier = Modifier.weight(1f),
                 placeholder = { Text("Tulis mesej…") },
                 maxLines = 4,
@@ -555,14 +586,24 @@ private fun ChatTab(status: NetworkStatus?) {
             IconButton(
                 onClick = {
                     val text = draft.trim()
-                    if (text.isNotEmpty()) {
-                        EngineHolder.sendChatMessage(text)
-                        draft = ""
-                        scope.launch { if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex) }
+                    if (text.isNotEmpty() && !sending) {
+                        // Keep the draft until the engine confirms the broadcast: a
+                        // send that fails must not make the text disappear.
+                        sending = true
+                        scope.launch {
+                            runCatching { EngineHolder.sendChatMessage(text) }
+                                .onSuccess {
+                                    draft = ""
+                                    sendError = null
+                                    if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+                                }
+                                .onFailure { sendError = it.message ?: "Could not send the message" }
+                            sending = false
+                        }
                     }
                 },
-                enabled = draft.trim().isNotEmpty(),
-                modifier = Modifier.padding(start = 6.dp, bottom = 4.dp).size(52.dp).clip(CircleShape).background(NeuralCyan),
+                enabled = draft.trim().isNotEmpty() && status.online && !sending,
+                modifier = Modifier.padding(start = 6.dp, bottom = 4.dp).size(52.dp).clip(CircleShape).background(if (status.online) NeuralCyan else NeuralMuted),
             ) { Icon(Icons.Default.Send, contentDescription = "Send message", tint = NeuralNight) }
         }
     }
@@ -599,9 +640,15 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean) {
 }
 
 @Composable private fun MemberCard(m: MemberView, onMember: (MemberView) -> Unit, speaking: Boolean = false) {
+    // Decode once per member/avatar instead of on every recomposition: the raw
+    // BitmapFactory call here ran for every visible row on every status update and
+    // scroll frame.
+    val avatar = remember(m.nodeId, m.profileAvatar?.contentHashCode()) {
+        m.profileAvatar?.let { bytes -> BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }
+    }
     GlassCard(Modifier.fillMaxWidth().clickable { onMember(m) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(m.profileAvatar?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }, 52.dp, m.profileName ?: m.hostname ?: "?")
+            Avatar(avatar, 52.dp, m.profileName ?: m.hostname ?: "?")
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text((m.profileName ?: m.hostname ?: m.nodeId.take(10)) + if (m.isSelf) "  (you)" else "", color = NeuralText, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOfNotNull(m.profileKind?.replaceFirstChar { it.uppercase() }, m.virtualIp, m.role.takeIf { it.isNotBlank() }).joinToString("  ·  "), color = NeuralCyan, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -656,11 +703,20 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean) {
             )
         }
         if (status != null) item { SettingButton("Leave network", "Disconnect this device from the current network", Icons.Default.Lan, onClick = { onAction(Dialog.Leave) }) }
+        // The credit lives only here, in the control center — not under every tab.
+        item {
+            Text(
+                "This was made by sham and as the owner of the nullgate discord community server",
+                color = NeuralMuted,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        }
     }
 }
 
 @Composable private fun SettingButton(title: String, detail: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, accent: Color = NeuralCyan) { GlassCard(Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(onClick = onClick)) { Row(verticalAlignment = Alignment.CenterVertically) { Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp)); Column(Modifier.padding(start = 13.dp)) { Text(title, color = NeuralText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold); Text(detail, color = NeuralMuted, style = MaterialTheme.typography.bodySmall) } } } }
-@Composable private fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) { Card(modifier.animateContentSize(), shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = NeuralPanel.copy(alpha = .9f)), elevation = CardDefaults.cardElevation(defaultElevation = 7.dp), content = { Column(Modifier.padding(18.dp), content = content) }) }
+@Composable private fun GlassCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) { Card(modifier, shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = NeuralPanel.copy(alpha = .9f)), elevation = CardDefaults.cardElevation(defaultElevation = 7.dp), content = { Column(Modifier.padding(18.dp), content = content) }) }
 @Composable private fun Avatar(bitmap: androidx.compose.ui.graphics.ImageBitmap?, size: androidx.compose.ui.unit.Dp, label: String, onClick: (() -> Unit)? = null) { Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(listOf(NeuralCyan.copy(alpha = .82f), NeuralViolet.copy(alpha = .88f)))).then(if (onClick != null) Modifier.clickable { onClick() } else Modifier), contentAlignment = Alignment.Center) { if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize()) else Text(label.firstOrNull()?.uppercase() ?: "?", color = NeuralNight, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) } }
 @Composable private fun EmptyState(text: String) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(text, color = NeuralMuted, modifier = Modifier.padding(30.dp)) } }
 @Composable private fun NoNetwork(onCreate: () -> Unit, onJoin: () -> Unit) { Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) { Text("Your private network", color = NeuralText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text("Create a P2P network or join through a LAN Host invite.", color = NeuralMuted, modifier = Modifier.padding(vertical = 12.dp)); Button(onClick = onCreate, Modifier.fillMaxWidth()) { Text("Create network") }; Spacer(Modifier.height(10.dp)); OutlinedButton(onClick = onJoin, Modifier.fillMaxWidth()) { Text("Join with LAN Host") } } }

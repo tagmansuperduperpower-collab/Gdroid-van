@@ -131,6 +131,9 @@ object EngineHolder {
     private val _typingUsers = MutableStateFlow<Map<String, String>>(emptyMap())
     val typingUsers: StateFlow<Map<String, String>> = _typingUsers.asStateFlow()
 
+    /** Per-sender generation counter behind the typing-indicator timeout. */
+    private val typingSeq = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
     /** App-private internal storage for `node.key`, `network.cbor`, `docs/`, `blobs/`,
      * `secrets/`. Not world-readable, so file-backed secrets are acceptable here. */
     fun dataDir(context: Context): File =
@@ -204,8 +207,23 @@ object EngineHolder {
             }
 
             override fun onChatTyping(senderId: String, displayName: String, typing: Boolean) {
-                _typingUsers.value = if (typing) _typingUsers.value + (senderId to displayName)
-                else _typingUsers.value - senderId
+                if (!typing) {
+                    _typingUsers.value = _typingUsers.value - senderId
+                    return
+                }
+                _typingUsers.value = _typingUsers.value + (senderId to displayName)
+                // A lost "stopped typing" frame used to leave "X typing…" on screen
+                // forever. Each fresh frame bumps the counter, so only the timer that
+                // matches the latest frame clears the entry.
+                val seq = (typingSeq[senderId] ?: 0) + 1
+                typingSeq[senderId] = seq
+                scope.launch {
+                    delay(6_000)
+                    if (typingSeq[senderId] == seq) {
+                        typingSeq.remove(senderId)
+                        _typingUsers.value = _typingUsers.value - senderId
+                    }
+                }
             }
         }
         try {
@@ -445,12 +463,14 @@ object EngineHolder {
 
     suspend fun createNetwork(name: String): String = io {
         userWantsOnline = true
+        clearChat()
         requireEngine().createNetwork(name).also { publishSharedProfile(activeProfile.value) }
     }
 
     suspend fun joinNetwork(ticket: String) = io {
         userWantsOnline = true
         _joinSas.value = null
+        clearChat()
         requireEngine().joinNetwork(ticket)
         publishSharedProfile(activeProfile.value)
     }
@@ -458,6 +478,7 @@ object EngineHolder {
     suspend fun leaveNetwork() = io {
         userWantsOnline = false
         requireEngine().leaveNetwork()
+        clearChat()
     }
 
     /** Guest-safe "delete network" action: forget this device's membership only. */
@@ -466,26 +487,39 @@ object EngineHolder {
     suspend fun setOnline(online: Boolean) = io {
         userWantsOnline = online
         requireEngine().setOnline(online)
+        // Re-announce after resuming: the gossip sender is recreated with every
+        // activation, and peers otherwise keep the profile they saw before the
+        // device went offline (or none at all after a fresh rejoin).
+        if (online) publishSharedProfile(activeProfile.value)
     }
 
     /** Send one authenticated voice frame through the current mesh. */
     fun broadcastVoice(payload: ByteArray) {
-        runCatching { requireEngine().broadcastVoice(payload) }
-            .onFailure { emit("Voice chat send failed: ${it.message}") }
+        scope.launch {
+            runCatching { requireEngine().broadcastVoice(payload) }
+                .onFailure { emit("Voice chat send failed: ${it.message}") }
+        }
     }
 
-    /** Send text only; there are intentionally no file/photo/video/audio send APIs. */
-    fun sendChatMessage(text: String) {
-        runCatching { requireEngine().sendChatMessage(text) }
-            .onFailure { emit("Chat message failed: ${it.message}") }
-    }
+    /** Send text only; there are intentionally no file/photo/video/audio send APIs.
+     *
+     * Suspends until the frame is handed to the gossip mesh (off the UI thread), so
+     * the chat screen can keep the draft and show the reason when a send fails
+     * instead of silently dropping the message.
+     */
+    suspend fun sendChatMessage(text: String) = io { requireEngine().sendChatMessage(text) }
 
     fun setChatTyping(typing: Boolean) {
-        runCatching { requireEngine().setChatTyping(typing) }
-            .onFailure { Log.w(TAG, "typing indicator failed", it) }
+        scope.launch {
+            runCatching { requireEngine().setChatTyping(typing) }
+                .onFailure { Log.w(TAG, "typing indicator failed", it) }
+        }
     }
 
-    suspend fun deleteNetwork() = io { requireEngine().deleteNetwork() }
+    suspend fun deleteNetwork() = io {
+        requireEngine().deleteNetwork()
+        clearChat()
+    }
     suspend fun rotateNetwork(): String = io { requireEngine().rotateNetwork() }
     suspend fun setNetworkName(name: String) = io { requireEngine().setNetworkName(name) }
     suspend fun setFrozen(frozen: Boolean) = io { requireEngine().setFrozen(frozen) }
@@ -518,7 +552,14 @@ object EngineHolder {
     suspend fun setHidden(hidden: Boolean) = io { requireEngine().setHidden(hidden) }
     /** Save locally, then publish the active profile through authenticated P2P gossip. */
     fun saveProfile(context: Context, profile: LocalProfile) {
-        val snapshot = LocalProfileStore.upsert(context, profile)
+        // Never persist/publish a nameless identity: it used to abort the publish
+        // (the engine rejects an empty display name), so peers never saw a profile.
+        val named = if (profile.displayName.isBlank()) {
+            profile.copy(displayName = deviceName(context).take(32))
+        } else {
+            profile
+        }
+        val snapshot = LocalProfileStore.upsert(context, named)
         publishProfiles(snapshot)
         publishSharedProfile(snapshot.active)
     }
@@ -559,6 +600,17 @@ object EngineHolder {
 
     private fun clearPending(nodeId: String) {
         _pendingJoins.value = _pendingJoins.value.filterNot { it.nodeId == nodeId }
+    }
+
+    /** Chat, typing and join prompts belong to one network: drop them when the
+     * network changes (leave/delete/join) so a new network starts with a clean
+     * transcript instead of showing the previous network's messages. */
+    private fun clearChat() {
+        _chatMessages.value = emptyList()
+        _typingUsers.value = emptyMap()
+        typingSeq.clear()
+        _pendingJoins.value = emptyList()
+        _joinSas.value = null
     }
 
     private fun publishProfiles(snapshot: LocalProfileSnapshot) {

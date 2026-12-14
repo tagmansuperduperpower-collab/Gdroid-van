@@ -1,3 +1,29 @@
+## 1.9.1 — In development
+
+- Fixed shared profiles staying invisible between members: the profile revision now starts from the
+  clock instead of restarts at 1 (peers ignore a revision that isn't newer), the profile is
+  re-announced after reconnecting and re-broadcast about every 20 s so devices that joined later
+  still receive names, bios and avatars, and the Host/Guest label always comes from the live network
+  role.
+- A device with no saved name no longer fails to publish: a fresh install seeds the device name and
+  the engine falls back to the device name instead of rejecting the profile.
+- Chat: sending while the network is offline (or before the gossip mesh is up) now reports an error
+  instead of silently keeping only the local copy; duplicated gossip frames no longer appear twice;
+  the typing indicator times out instead of sticking forever; sending and typing no longer run on the
+  UI thread.
+- Joining: only one join can run at a time and the whole handshake is capped at 180 s, the join
+  dialog stays open with a "Joining…" state and shows the real error, and an abandoned or retried
+  request no longer leaves a stale pending entry that made the next join look broken.
+- Fixed creating a network leaving a half-created network on disk when activation failed, which then
+  blocked both creating and joining again.
+- Delete/leave failures are reported in the UI instead of being swallowed, and chat/typing/join
+  prompts are cleared when the network changes.
+- Fixed the dashboard lag: the animated backdrop no longer recomposes the whole screen on every
+  animation frame, avatars are decoded once instead of on every frame or status update, and card
+  size animation is no longer applied to the whole member list.
+- Moved the Sham/Nullgate credit into the control center (Settings) instead of showing it under every
+  tab.
+
 ## 1.9.0 — In development
 
 - Rebuilt the Android dashboard around Material 3 Expressive / Neural Expressive patterns.

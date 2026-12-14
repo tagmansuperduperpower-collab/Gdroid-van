@@ -115,9 +115,23 @@ const DIAL_TIMEOUT: Duration = Duration::from_secs(8);
 #[cfg(not(target_os = "android"))]
 const DIAL_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Upper bound on the whole ticket-join flow (dial + SAS + waiting for a member to
+/// approve + roster confirmation). The read of the join response used to have no
+/// timeout at all: if the approving device never answered (app killed mid-approval,
+/// flap, relay death) the join stayed pending forever and the device looked
+/// "stuck" — later join attempts then appeared to do nothing. Generous because a
+/// human has to tap Approve on the other device.
+const JOIN_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(180);
+
 /// Maintenance-loop cadence in [`Pace::Interactive`] — the historical 3s tick that
 /// desktop uses always and the Android app uses while it's in the foreground.
 const TICK_INTERACTIVE_MS: u64 = 3_000;
+
+/// How often the tick re-announces this device's shared profile to the presence
+/// gossip topic (~20s). Repeats are required — gossip keeps no history, so a device
+/// that joins later only learns existing members' profiles from a later broadcast —
+/// but they don't need to ride every 3s tick.
+const PROFILE_REBROADCAST_MS: u64 = 20_000;
 
 /// Maintenance-loop cadence in [`Pace::Background`] — the Android app while it's
 /// backgrounded / screen-off. 20× slower: the mesh stays up and a roster-doc change
@@ -439,6 +453,10 @@ impl ProtocolHandler for ChannelProto {
 
 struct PendingJoin {
     responder: oneshot::Sender<bool>,
+    /// `now_ms()` stamp of this request. A device that retries overwrites the entry,
+    /// so the cleanup after an abandoned attempt must only drop its *own* entry —
+    /// otherwise it would delete the fresh request that replaced it.
+    seq: u64,
 }
 
 struct State {
@@ -469,7 +487,19 @@ struct Inner {
     device_key: SigningKey,
     my_id: Id,
     shared_profile: StdRwLock<Option<(String, String, String, Option<Vec<u8>>)>>,
+    /// Profile revision. Seeded from the wall clock (see `Engine::start`) instead of
+    /// 0 so it keeps growing across app restarts: peers drop a profile whose
+    /// revision isn't above the one they already hold, so a counter restarting at 1
+    /// made every edited/re-announced profile invisible after a restart.
     profile_revision: AtomicU64,
+    /// Set while a ticket join handshake is in flight, so a second tap (or a
+    /// retried request) can't start a concurrent join — two provisional
+    /// activations racing on the same device left it unable to join again.
+    joining: AtomicBool,
+    /// Recent `(sender, timestamp)` chat frames. Gossip can deliver the same frame
+    /// more than once (mesh + peer relay), which used to duplicate every bubble in
+    /// the transcript.
+    seen_chat: StdMutex<std::collections::VecDeque<(Id, u64)>>,
     data_dir: PathBuf,
     state: Mutex<State>,
     events: broadcast::Sender<EngineEvent>,
@@ -645,7 +675,9 @@ impl Engine {
             device_key,
             my_id,
             shared_profile: StdRwLock::new(None),
-            profile_revision: AtomicU64::new(0),
+            profile_revision: AtomicU64::new(now_ms()),
+            joining: AtomicBool::new(false),
+            seen_chat: StdMutex::new(std::collections::VecDeque::new()),
             data_dir,
             state: Mutex::new(State {
                 config: None,
@@ -789,24 +821,27 @@ impl Engine {
                 });
             (cfg.secret().network_id(), st.gossip_sender.clone(), name)
         };
+        let ts = now_ms();
         let message = ChatMessage::signed(
             net_id,
             &self.inner.device_key,
             display_name.clone(),
             text.clone(),
             false,
-            now_ms(),
+            ts,
         );
         let mut buf = Vec::new();
         ciborium::into_writer(&GossipMsg::Chat(message), &mut buf).expect("serialize chat message");
-        if let Some(sender) = sender {
-            sender.broadcast(Bytes::from(buf)).await?;
-        }
+        // Reporting this instead of silently keeping the local echo is what stops the
+        // "I sent it but nobody got it" case (offline, or before the gossip mesh came
+        // up): the app shows the error instead of pretending the message was sent.
+        let sender = sender.context("chat is unavailable while the network is offline")?;
+        sender.broadcast(Bytes::from(buf)).await?;
         let _ = self.inner.events.send(EngineEvent::ChatMessage {
             sender_id: data_encoding::HEXLOWER.encode(&self.inner.my_id),
             display_name,
             text,
-            timestamp: now_ms(),
+            timestamp: ts,
             system: false,
         });
         Ok(())
@@ -1030,7 +1065,14 @@ impl Engine {
             originator_secret: Some(originator.to_bytes()),
         };
         save_config(&self.inner.data_dir, &cfg)?;
-        activate(&self.inner, cfg).await?;
+        // A failed activation used to leave `network.cbor` (and the secrets) on disk
+        // with no live network, so the app came back up "inside" a half-created
+        // network with an empty roster and no genesis entry — unjoinable, and the
+        // next Create said "already belongs to a network". Roll it back instead.
+        if let Err(e) = activate(&self.inner, cfg).await {
+            teardown(&self.inner).await;
+            return Err(e);
+        }
 
         // Genesis entry: the originator master key vouches its own device in as a
         // Controller at the first host address.
@@ -1100,6 +1142,14 @@ impl Engine {
                 bail!("this device already belongs to a network");
             }
         }
+        // One join at a time. A second request while this one is still waiting for
+        // approval used to start a parallel handshake; whichever finished last won
+        // the activation, and a failed/abandoned attempt could leave the device in
+        // a state where joining again did nothing visible.
+        if self.inner.joining.swap(true, Ordering::SeqCst) {
+            bail!("a join request is already in progress");
+        }
+        let _joining = FlagGuard(&self.inner.joining);
         let secret = ticket.secret();
         // Store a provisional config and open the shared roster doc.
         let cfg = StoredConfig {
@@ -1113,11 +1163,23 @@ impl Engine {
         // we're accepted, so the joiner never shows a network while pending and a
         // decline leaves it cleanly at no-network. If activation/persist fails
         // *after* acceptance, tear it back down.
-        match join_handshake(&self.inner, &cfg, &ticket, hostname).await {
-            Ok(()) => Ok(()),
-            Err(e) => {
+        match tokio::time::timeout(
+            JOIN_HANDSHAKE_TIMEOUT,
+            join_handshake(&self.inner, &cfg, &ticket, hostname),
+        )
+        .await
+        {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => {
                 teardown(&self.inner).await;
                 Err(e)
+            }
+            Err(_) => {
+                teardown(&self.inner).await;
+                bail!(
+                    "the join timed out — the other device never answered the request. \
+                     Check that it is online, then try again."
+                )
             }
         }
     }
@@ -1818,8 +1880,22 @@ impl Engine {
         bio: String,
         avatar: Option<Vec<u8>>,
     ) -> Result<()> {
-        let name = display_name.trim().to_string();
-        if name.is_empty() || name.chars().count() > MAX_PROFILE_NAME {
+        // A blank name is the normal state of a fresh install (the app seeds an empty
+        // local record), and it used to make this whole call fail — so the shared
+        // profile was never published and no peer ever saw a name or avatar for the
+        // device. Fall back to the device name instead of refusing.
+        let name = if display_name.trim().is_empty() {
+            let fallback = current_hostname();
+            let fallback = fallback.trim();
+            if fallback.is_empty() {
+                "Guest".to_string()
+            } else {
+                fallback.chars().take(MAX_PROFILE_NAME).collect()
+            }
+        } else {
+            display_name.trim().to_string()
+        };
+        if name.chars().count() > MAX_PROFILE_NAME {
             bail!("profile name must be 1..32 characters");
         }
         if bio.chars().count() > crate::presence::MAX_PROFILE_BIO {
@@ -1831,24 +1907,31 @@ impl Engine {
         {
             bail!("profile picture is limited to 16 KiB");
         }
+        // Host/Guest is derived from the network lifecycle, never stored in the local
+        // record: rewriting it on every publish keeps "Host" correct even after the
+        // device leaves a network and creates its own.
         let (net_id, kind, sender) = {
             let st = self.inner.state.lock().await;
-            let cfg = st.config.as_ref().context("no network")?;
-            (
-                cfg.secret().network_id(),
-                if cfg.originator_secret.is_some() {
-                    "host".to_string()
-                } else {
-                    "guest".to_string()
-                },
-                st.gossip_sender.clone(),
-            )
+            match st.config.as_ref() {
+                Some(cfg) => (
+                    Some(cfg.secret().network_id()),
+                    if cfg.originator_secret.is_some() {
+                        "host".to_string()
+                    } else {
+                        "guest".to_string()
+                    },
+                    st.gossip_sender.clone(),
+                ),
+                // Not in a network yet: remember the profile locally; `activate`/the
+                // tick publishes it as soon as this device belongs to one.
+                None => (None, "guest".to_string(), None),
+            }
         };
         let bio = bio.trim().to_string();
         let revision = self.inner.profile_revision.fetch_add(1, Ordering::SeqCst) + 1;
         *self.inner.shared_profile.write().unwrap() =
             Some((kind.clone(), name.clone(), bio.clone(), avatar.clone()));
-        if let Some(sender) = sender {
+        if let (Some(net_id), Some(sender)) = (net_id, sender) {
             let p = Profile::signed(
                 net_id,
                 &self.inner.device_key,
@@ -1861,7 +1944,9 @@ impl Engine {
             );
             let mut buf = Vec::new();
             ciborium::into_writer(&GossipMsg::Profile(p), &mut buf).expect("serialize profile");
-            sender.broadcast(Bytes::from(buf)).await?;
+            if let Err(e) = sender.broadcast(Bytes::from(buf)).await {
+                tracing::debug!("profile broadcast failed (will retry from the tick): {e:#}");
+            }
         }
         let _ = self.inner.events.send(EngineEvent::Changed);
         Ok(())
@@ -1953,19 +2038,9 @@ impl Engine {
                 access_disabled,
                 hidden,
                 profile_kind: if is_self {
-                    self.inner
-                        .shared_profile
-                        .read()
-                        .unwrap()
-                        .as_ref()
-                        .map(|p| p.0.clone())
-                        .or_else(|| {
-                            Some(if is_orig {
-                                "host".into()
-                            } else {
-                                "guest".into()
-                            })
-                        })
+                    // Derived, not stored: the lifecycle status is the only source of
+                    // truth, so it can't go stale after leaving/creating a network.
+                    Some(if is_orig { "host".into() } else { "guest".into() })
                 } else {
                     ps.and_then(|p| p.profile_kind.clone())
                 },
@@ -2203,12 +2278,20 @@ async fn activate(inner: &Arc<Inner>, cfg: StoredConfig) -> Result<()> {
                                 p.hidden,
                                 p.ts,
                             );
+                            // The join notice should name the peer the way the member
+                            // list does (their shared profile), not the raw OS hostname.
+                            let join_name = st
+                                .presence
+                                .get(&p.node_id)
+                                .and_then(|peer| peer.profile_name.clone())
+                                .filter(|name| !name.trim().is_empty())
+                                .unwrap_or_else(|| p.hostname.clone());
                             drop(st);
                             if first_seen && is_member {
                                 let _ = ti.events.send(EngineEvent::ChatMessage {
                                     sender_id: data_encoding::HEXLOWER.encode(&p.node_id),
                                     display_name: "Sistem".into(),
-                                    text: format!("{} ahli telah masuk", p.hostname),
+                                    text: format!("{join_name} ahli telah masuk"),
                                     timestamp: p.ts,
                                     system: true,
                                 });
@@ -2270,13 +2353,31 @@ async fn activate(inner: &Arc<Inner>, cfg: StoredConfig) -> Result<()> {
                             st.roster.member(&chat.node_id).is_some()
                         };
                         if allowed && chat.node_id != ti.my_id && chat.verify(&net_id) {
-                            let _ = ti.events.send(EngineEvent::ChatMessage {
-                                sender_id: data_encoding::HEXLOWER.encode(&chat.node_id),
-                                display_name: chat.display_name,
-                                text: chat.text,
-                                timestamp: chat.ts,
-                                system: chat.system,
-                            });
+                            // Gossip can hand us the same frame more than once (mesh +
+                            // peer relay). Without this, every message could appear
+                            // twice in the transcript.
+                            let key = (chat.node_id, chat.ts);
+                            let duplicate = {
+                                let mut seen = ti.seen_chat.lock().unwrap();
+                                if seen.contains(&key) {
+                                    true
+                                } else {
+                                    if seen.len() >= 512 {
+                                        seen.pop_front();
+                                    }
+                                    seen.push_back(key);
+                                    false
+                                }
+                            };
+                            if !duplicate {
+                                let _ = ti.events.send(EngineEvent::ChatMessage {
+                                    sender_id: data_encoding::HEXLOWER.encode(&chat.node_id),
+                                    display_name: chat.display_name,
+                                    text: chat.text,
+                                    timestamp: chat.ts,
+                                    system: chat.system,
+                                });
+                            }
                         }
                     }
                     GossipMsg::ChatTyping(indicator) => {
@@ -2382,6 +2483,7 @@ async fn soft_disconnect(inner: &Arc<Inner>) {
     let _ = inner.events.send(EngineEvent::TunTeardownRequired);
     inner.was_member.store(false, Ordering::SeqCst);
     inner.conntrack.clear();
+    inner.seen_chat.lock().unwrap().clear();
     *inner.routes.write().unwrap() = RouteTable::default();
     let conns: Vec<Connection> = {
         let mut map = inner.conns.write().unwrap();
@@ -2691,9 +2793,23 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
             let _ = sender.broadcast(Bytes::from(buf)).await;
         }
         let shared_profile = inner.shared_profile.read().unwrap().clone();
-        if let Some((kind, name, bio, avatar)) = shared_profile {
+        if let Some((_stored_kind, name, bio, avatar)) = shared_profile {
             let rev = inner.profile_revision.load(Ordering::Relaxed);
-            if rev > 0 && (due_presence || now_coarse % 60_000 < 3_000) {
+            // Host/Guest always comes from the live network role, never from what the
+            // local record happened to say when it was saved (a device that left and
+            // created its own network is Host, even if it published as Guest before).
+            // Peers reject a profile whose kind doesn't match the roster lifecycle.
+            let kind = if cfg.originator_secret.is_some() {
+                "host".to_string()
+            } else {
+                "guest".to_string()
+            };
+            // Re-announcing is what gets the profile to devices that joined *after*
+            // the last publish (gossip keeps no history), so it has to repeat — but
+            // not on every 3 s tick: an avatar-bearing frame every tick is real
+            // battery/radio cost. ~20 s is prompt enough and cheap.
+            let due_profile = now_coarse % PROFILE_REBROADCAST_MS < TICK_INTERACTIVE_MS;
+            if rev > 0 && due_profile {
                 let profile = Profile::signed(
                     cfg.secret().network_id(),
                     &inner.device_key,
@@ -2834,6 +2950,16 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
 /// Shared, so [`spawn_dials`] and [`DialSlot`] depend only on this — the dedup +
 /// timeout invariant is unit-testable without constructing a whole [`Inner`].
 type DialingSet = Arc<StdMutex<std::collections::HashSet<Id>>>;
+
+/// Clears an atomic flag on drop, so every exit path of a guarded operation
+/// (success, error, timeout, cancellation, panic) releases it.
+struct FlagGuard<'a>(&'a AtomicBool);
+
+impl Drop for FlagGuard<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
 
 /// Frees a peer's in-flight-dial slot when dropped, so a dial that fails, times
 /// out, or panics can't leave the peer permanently un-redialable.
@@ -3118,10 +3244,11 @@ async fn handle_join_incoming(inner: Arc<Inner>, conn: Connection) {
 
     // Register a pending decision and surface it to the UI.
     let (tx, rx) = oneshot::channel();
+    let join_seq = now_ms();
     {
         let mut st = inner.state.lock().await;
         st.pending
-            .insert(verified.peer_id, PendingJoin { responder: tx });
+            .insert(verified.peer_id, PendingJoin { responder: tx, seq: join_seq });
     }
     let _ = inner.events.send(EngineEvent::JoinRequest {
         node_id: data_encoding::HEXLOWER.encode(&verified.peer_id),
@@ -3171,6 +3298,16 @@ async fn handle_join_incoming(inner: Arc<Inner>, conn: Connection) {
     let _ = send.finish();
     let _ = inner.events.send(EngineEvent::Changed);
     let _ = conn.closed().await;
+    // Drop any still-undecided entry for this device: an abandoned join (the
+    // joiner timed out or killed the app) used to leave its request pending
+    // forever, which confused the next attempt from the same device. Only *this*
+    // request's entry is dropped — a retry may already have replaced it.
+    {
+        let mut st = inner.state.lock().await;
+        if st.pending.get(&verified.peer_id).is_some_and(|p| p.seq == join_seq) {
+            st.pending.remove(&verified.peer_id);
+        }
+    }
 }
 
 /// The joiner-side handshake (after provisional activation): dial the bootstrap

@@ -341,38 +341,71 @@ private fun CreateNetworkDialog(onDismiss: () -> Unit) {
 private fun JoinDialog(onDismiss: () -> Unit, onScanTicket: ((String?) -> Unit) -> Unit, prefill: String?) {
     var ticket by remember(prefill) { mutableStateOf(prefill.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Join with LAN Host") },
+        // While the handshake is in flight the dialog stays put: dismissing it used to
+        // cancel the join (dialog-scoped coroutine), and every failure was swallowed,
+        // so a join that didn't work looked exactly like one that did.
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(if (busy) "Joining…" else "Join with LAN Host") },
         text = {
             Column {
+                if (busy) {
+                    Text(
+                        "Waiting for a member of that network to approve this device. Keep both devices online.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.size(8.dp))
+                }
                 OutlinedTextField(
                     value = ticket,
                     onValueChange = { ticket = it; error = null },
                     label = { Text("LAN Host invite or link") },
+                    enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.size(8.dp))
-                TextButton(onClick = { onScanTicket { it?.let { s -> ticket = s; error = null } } }) {
-                    Text("Scan invite QR")
+                if (!busy) {
+                    Spacer(Modifier.size(8.dp))
+                    TextButton(onClick = { onScanTicket { it?.let { s -> ticket = s; error = null } } }) {
+                        Text("Scan invite QR")
+                    }
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                error?.let {
+                    Spacer(Modifier.size(8.dp))
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = {
-            TextButton(enabled = ticket.isNotBlank(), onClick = {
+            TextButton(enabled = !busy && ticket.isNotBlank(), onClick = {
                 val invite = InviteLink.parse(ticket)
                 if (invite == null) {
                     error = "Invalid LAN Host invite. Scan a GVAN QR or paste an ng1 ticket."
                 } else {
-                    scope.launch { runCatching { EngineHolder.joinNetwork(invite.ticket) } }
-                    onDismiss()
+                    error = null
+                    busy = true
+                    scope.launch {
+                        try {
+                            // Runs inside the dialog's scope on purpose: the dialog stays
+                            // open until the engine answers, so the coroutine isn't
+                            // cancelled mid-join, and a failure lands right here.
+                            EngineHolder.joinNetwork(invite.ticket)
+                            onDismiss()
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            error = e.message ?: "Could not join the network"
+                            busy = false
+                        }
+                    }
                 }
-            }) { Text("Join") }
+            }) { Text(if (busy) "Joining…" else "Join") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") }
+        },
     )
 }
 
