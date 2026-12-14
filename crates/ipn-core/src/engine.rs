@@ -1831,24 +1831,36 @@ impl Engine {
         {
             bail!("profile picture is limited to 16 KiB");
         }
-        let (net_id, kind, sender) = {
+        // Remember the profile even when there is no live network yet — the
+        // maintenance tick re-announces it as soon as one is up. Requiring an
+        // active network here silently dropped a profile saved before joining /
+        // creating (the common case right after a first install), so peers kept
+        // showing an empty card until the editor was opened and saved again.
+        let kind = {
             let st = self.inner.state.lock().await;
-            let cfg = st.config.as_ref().context("no network")?;
-            (
-                cfg.secret().network_id(),
-                if cfg.originator_secret.is_some() {
-                    "host".to_string()
-                } else {
-                    "guest".to_string()
-                },
-                st.gossip_sender.clone(),
-            )
+            st.config
+                .as_ref()
+                .map(|cfg| {
+                    if cfg.originator_secret.is_some() {
+                        "host"
+                    } else {
+                        "guest"
+                    }
+                })
+                .unwrap_or("guest")
+                .to_string()
         };
         let bio = bio.trim().to_string();
         let revision = self.inner.profile_revision.fetch_add(1, Ordering::SeqCst) + 1;
         *self.inner.shared_profile.write().unwrap() =
             Some((kind.clone(), name.clone(), bio.clone(), avatar.clone()));
-        if let Some(sender) = sender {
+        let target = {
+            let st = self.inner.state.lock().await;
+            st.config
+                .as_ref()
+                .map(|cfg| (cfg.secret().network_id(), st.gossip_sender.clone()))
+        };
+        if let Some((net_id, Some(sender))) = target {
             let p = Profile::signed(
                 net_id,
                 &self.inner.device_key,
@@ -2691,7 +2703,16 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
             let _ = sender.broadcast(Bytes::from(buf)).await;
         }
         let shared_profile = inner.shared_profile.read().unwrap().clone();
-        if let Some((kind, name, bio, avatar)) = shared_profile {
+        if let Some((_stored_kind, name, bio, avatar)) = shared_profile {
+            // Derive the role at broadcast time: a profile saved before this
+            // device created its network was stored as a guest, and the receiving
+            // side rejects a "guest" claim from the originator (and vice versa).
+            let kind = if cfg.originator_secret.is_some() {
+                "host"
+            } else {
+                "guest"
+            }
+            .to_string();
             let rev = inner.profile_revision.load(Ordering::Relaxed);
             if rev > 0 && (due_presence || now_coarse % 60_000 < 3_000) {
                 let profile = Profile::signed(

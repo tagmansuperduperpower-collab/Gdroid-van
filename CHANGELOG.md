@@ -1,3 +1,9 @@
+## 1.9.2 — Hotfix (in testing)
+
+- Profile: a profile saved before joining or creating a network is now kept by the engine and announced once a network is up. The save used to fail with "no network", so the other side kept showing an empty profile card until the editor was opened again.
+- Profile: the Host/Guest role is now derived when the profile is announced, not when it was saved. A device that created the network after saving its profile used to broadcast the wrong role, which the peer rejects.
+- Android build: the release now ships both per-ABI APKs (`arm64-v8a` and `armeabi-v7a`). The split build has no universal `app-release.apk`, so the old packaging step could never find its file.
+
 ## 1.9.0 — In development
 
 - Rebuilt the Android dashboard around Material 3 Expressive / Neural Expressive patterns.

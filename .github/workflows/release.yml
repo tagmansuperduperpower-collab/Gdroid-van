@@ -116,14 +116,15 @@ jobs:
             echo "prerelease=$prerelease"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Collect exactly the eight assets
+      - name: Collect every release asset
         run: |
           v="${{ steps.release.outputs.version }}"
           mkdir -p dist
           for name in "nullgate-$v-windows-x86_64.msi" "nullgate-$v-windows-arm64.msi" \
                       "nullgate-$v-linux-x86_64.tar.gz" "nullgate_$v-1_amd64.deb" \
                       "nullgate-$v-1.x86_64.rpm" "nullgate-$v-1-x86_64.pkg.tar.zst" \
-                      "nullgate-$v-macos-universal.tar.gz" "nullgate-$v-android.apk"; do
+                      "nullgate-$v-macos-universal.tar.gz" \
+                      "nullgate-$v-arm64-v8a.apk" "nullgate-$v-armeabi-v7a.apk"; do
             f="$(find artifacts -type f -name "$name" | head -1)"
             [ -n "$f" ] || { echo "::error::missing asset $name — a platform job did not produce it"; exit 1; }
             cp "$f" dist/
