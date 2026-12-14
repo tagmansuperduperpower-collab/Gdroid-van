@@ -13,6 +13,8 @@ data class LocalProfile(
     val emoji: String = "",
     val bio: String = "",
     val avatarBase64: String? = null,
+    /** Local-only compressed JPEG background; never included in the shared profile. */
+    val backgroundBase64: String? = null,
 )
 
 enum class ProfileKind(val label: String) {
@@ -84,6 +86,7 @@ object LocalProfileStore {
         emoji = json.optString("emoji"),
         bio = json.optString("bio"),
         avatarBase64 = json.optString("avatarBase64").ifBlank { null },
+        backgroundBase64 = json.optString("backgroundBase64").ifBlank { null },
     ))
 
     private fun defaultSnapshot() = LocalProfileSnapshot(listOf(LocalProfile(id = UUID.randomUUID().toString())), "")
@@ -104,6 +107,9 @@ object LocalProfileStore {
         avatarBase64 = profile.avatarBase64?.takeIf {
             runCatching { Base64.decode(it, Base64.DEFAULT).size <= 16 * 1024 }.getOrDefault(false)
         },
+        backgroundBase64 = profile.backgroundBase64?.takeIf {
+            runCatching { Base64.decode(it, Base64.DEFAULT).size <= 256 * 1024 }.getOrDefault(false)
+        },
     )
 
     private fun isCurrent(raw: String) = runCatching { JSONObject(raw).optInt("schema", 0) == SCHEMA }.getOrDefault(false)
@@ -112,7 +118,8 @@ object LocalProfileStore {
         val profile = snapshot.active
         val profiles = org.json.JSONArray().put(JSONObject().put("id", profile.id).put("displayName", profile.displayName)
             .put("kind", profile.kind.name).put("emoji", profile.emoji).put("bio", profile.bio)
-            .putOpt("avatarBase64", profile.avatarBase64))
+            .putOpt("avatarBase64", profile.avatarBase64)
+            .putOpt("backgroundBase64", profile.backgroundBase64))
         prefs.edit().putString(KEY_PROFILE, JSONObject().put("schema", SCHEMA)
             .put("activeId", snapshot.activeId).put("profiles", profiles).toString()).commit()
     }

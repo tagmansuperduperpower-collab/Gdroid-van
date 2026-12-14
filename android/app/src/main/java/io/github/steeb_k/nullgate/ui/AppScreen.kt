@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
@@ -71,6 +72,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -88,6 +90,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
@@ -96,6 +99,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -176,7 +180,7 @@ fun AppScreen(
             }
         },
     ) { pad ->
-        NeuralBackdrop(Modifier.fillMaxSize().padding(pad)) {
+        NeuralBackdrop(profile.backgroundBase64, Modifier.fillMaxSize().padding(pad)) {
             Column(Modifier.fillMaxSize()) {
                 NeuralHeader(profile, status, onProfile = { dialog = Dialog.Profile })
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -239,7 +243,7 @@ fun AppScreen(
                         )
                         2 -> MembersTab(status, onMember = { dialog = Dialog.MemberDetail(it) })
                         3 -> ChatTab(status)
-                        else -> SettingsTab(status, onAction = { dialog = it }, onVoiceChat = onVoiceChat, onVoiceTest = onVoiceTest)
+                        else -> SettingsTab(status, onAction = { dialog = it }, onVoiceChat = onVoiceChat, onVoiceTest = onVoiceTest, onRefresh = EngineHolder::refreshUi)
                             }
                         }
                     }
@@ -259,7 +263,7 @@ fun AppScreen(
 }
 
 @Composable
-private fun NeuralBackdrop(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun NeuralBackdrop(backgroundBase64: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val transition = rememberInfiniteTransition(label = "neural-gradient")
     val drift by transition.animateFloat(
         initialValue = 0f,
@@ -286,7 +290,14 @@ private fun NeuralBackdrop(modifier: Modifier = Modifier, content: @Composable C
                 )
             }
             .graphicsLayer { alpha = .999f },
-    ) { Column(Modifier.fillMaxSize(), content = content) }
+    ) {
+        backgroundBase64?.let { encoded ->
+            decodeAvatar(encoded)?.let { bitmap ->
+                Image(bitmap, "App background", Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .20f)
+            }
+        }
+        Column(Modifier.fillMaxSize(), content = content)
+    }
 }
 
 @Composable
@@ -604,14 +615,33 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean) {
     }
 }
 
-@Composable private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVoiceChat: () -> Unit, onVoiceTest: () -> Unit) {
+@Composable private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVoiceChat: () -> Unit, onVoiceTest: () -> Unit, onRefresh: () -> Unit) {
+    val context = LocalContext.current
     val voiceActive by VoiceChat.active.collectAsState()
     val voiceTesting by VoiceChat.testing.collectAsState()
+    val diagnostics by VoiceChat.diagnostics.collectAsState()
+    val inputGain by VoiceChat.inputGain.collectAsState()
+    val outputGain by VoiceChat.outputGain.collectAsState()
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         item { Text("Control center", color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text("Manage identity, network and relay behavior.", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 5.dp)) }
+        item { SettingButton("Refresh interface", "Re-read network status and member presence", Icons.Default.Refresh, onClick = onRefresh, accent = NeuralCyan) }
         item { SettingButton("Profile", "Edit shared picture, name and short bio", Icons.Default.AccountCircle, onClick = { onAction(Dialog.Profile) }) }
         item { SettingButton("Voice chat", if (voiceActive) "Microphone live · tap to mute" else "Talk with authenticated network members", Icons.Default.Mic, onClick = onVoiceChat, accent = if (voiceActive) Color(0xFF63F5B0) else NeuralCyan) }
         item { SettingButton("Test voice chat", if (voiceTesting) "Playing microphone loopback…" else "Check microphone and speaker locally", Icons.Default.Mic, onClick = onVoiceTest, accent = NeuralViolet) }
+        item {
+            GlassCard(Modifier.fillMaxWidth()) {
+                Text("Advanced audio", color = NeuralText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("${diagnostics.route} · ${diagnostics.estimatedLatencyMs} ms · queue ${diagnostics.queuedFrames}/4 · dropped ${diagnostics.droppedFrames}", color = NeuralMuted, style = MaterialTheme.typography.bodySmall)
+                Text("Input gain ${(inputGain * 100).toInt()}%", color = NeuralMuted, style = MaterialTheme.typography.labelMedium)
+                Slider(value = inputGain, onValueChange = VoiceChat::setInputGain, valueRange = .6f..2.0f)
+                Text("Output gain ${(outputGain * 100).toInt()}%", color = NeuralMuted, style = MaterialTheme.typography.labelMedium)
+                Slider(value = outputGain, onValueChange = VoiceChat::setOutputGain, valueRange = .6f..2.0f)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = diagnostics.route == "earpiece", onClick = { VoiceChat.setSpeakerOutput(context, false) }, label = { Text("Earpiece") })
+                    FilterChip(selected = diagnostics.route == "speaker", onClick = { VoiceChat.setSpeakerOutput(context, true) }, label = { Text("Speaker") })
+                }
+            }
+        }
         if (status != null) item { SettingButton("Add friend", "Invite a device with a QR code or share link", Icons.Default.People, onClick = { onAction(Dialog.FriendInvite) }) }
         item { SettingButton("Network settings", "Rename, freeze, tickets and administration", Icons.Default.Lan, onClick = { onAction(Dialog.Settings) }) }
         item { SettingButton("Activity log", "Review authenticated network events", Icons.Default.Tune, onClick = { onAction(Dialog.AuditLog) }) }

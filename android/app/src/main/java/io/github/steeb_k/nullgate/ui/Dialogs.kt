@@ -187,6 +187,7 @@ private fun ProfileEditDialog(onDismiss: () -> Unit) {
     var displayName by remember(current) { mutableStateOf(current.displayName) }
     var bio by remember(current) { mutableStateOf(current.bio) }
     var avatarBase64 by remember(current) { mutableStateOf(current.avatarBase64) }
+    var backgroundBase64 by remember(current) { mutableStateOf(current.backgroundBase64) }
     val kind = if (EngineHolder.status.value?.isOriginator == true) ProfileKind.HOST else ProfileKind.GUEST
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) runCatching {
@@ -201,6 +202,22 @@ private fun ProfileEditDialog(onDismiss: () -> Unit) {
                 scaled.compress(Bitmap.CompressFormat.JPEG, 82, out)
                 val bytes = out.toByteArray()
                 if (bytes.size <= 16 * 1024) avatarBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+                if (scaled !== source) scaled.recycle()
+                source.recycle()
+            }
+        }
+    }
+    val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val source = BitmapFactory.decodeStream(input) ?: return@use
+                val edge = maxOf(source.width, source.height)
+                val ratio = if (edge > 1600) 1600f / edge else 1f
+                val scaled = if (ratio < 1f) Bitmap.createScaledBitmap(source, (source.width * ratio).toInt().coerceAtLeast(1), (source.height * ratio).toInt().coerceAtLeast(1), true) else source
+                val out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+                val bytes = out.toByteArray()
+                if (bytes.size <= 256 * 1024) backgroundBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                 if (scaled !== source) scaled.recycle()
                 source.recycle()
             }
@@ -236,11 +253,18 @@ private fun ProfileEditDialog(onDismiss: () -> Unit) {
                     if (avatarBase64 != null) TextButton(onClick = { avatarBase64 = null }) { Text("Remove") }
                 }
                 OutlinedTextField(value = bio, onValueChange = { bio = it.take(120) }, label = { Text("Short bio") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.size(10.dp))
+                Text("App background", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { backgroundPicker.launch("image/*") }) { Text(if (backgroundBase64 == null) "Choose image" else "Change image") }
+                    if (backgroundBase64 != null) TextButton(onClick = { backgroundBase64 = null }) { Text("Reset") }
+                }
+                Text("Stored only on this device; compressed and limited to 256 KB.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                EngineHolder.saveProfile(context, current.copy(displayName = displayName, bio = bio, avatarBase64 = avatarBase64))
+                EngineHolder.saveProfile(context, current.copy(displayName = displayName, bio = bio, avatarBase64 = avatarBase64, backgroundBase64 = backgroundBase64))
                 onDismiss()
             }) { Text("Save") }
         },

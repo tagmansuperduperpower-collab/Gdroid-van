@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
@@ -50,6 +51,21 @@ object VoiceChat {
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
     private val _speakingPeers = MutableStateFlow<Set<String>>(emptySet())
     val speakingPeers: StateFlow<Set<String>> = _speakingPeers.asStateFlow()
+    data class AudioDiagnostics(
+        val inputLevel: Int = 0,
+        val queuedFrames: Int = 0,
+        val droppedFrames: Long = 0,
+        val route: String = "default",
+        val estimatedLatencyMs: Int = 80,
+    )
+    private val _diagnostics = MutableStateFlow(AudioDiagnostics())
+    val diagnostics: StateFlow<AudioDiagnostics> = _diagnostics.asStateFlow()
+    private val _inputGain = MutableStateFlow(1.0f)
+    val inputGain: StateFlow<Float> = _inputGain.asStateFlow()
+    private val _outputGain = MutableStateFlow(1.35f)
+    val outputGain: StateFlow<Float> = _outputGain.asStateFlow()
+    @Volatile private var droppedFrames = 0L
+    @Volatile private var outputSpeaker = false
     private val peerActivity = ConcurrentHashMap<String, Long>()
     private var speakingCleanupJob: Job? = null
 
@@ -66,11 +82,27 @@ object VoiceChat {
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
+    fun setInputGain(value: Float) { _inputGain.value = value.coerceIn(.6f, 2.0f) }
+
+    fun setOutputGain(value: Float) { _outputGain.value = value.coerceIn(.6f, 2.0f) }
+
+    /** Android 9-compatible route control; API 31 communication devices are optional. */
+    fun setSpeakerOutput(context: Context, speaker: Boolean) {
+        outputSpeaker = speaker
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        @Suppress("DEPRECATION")
+        audio.isSpeakerphoneOn = speaker
+        _diagnostics.value = _diagnostics.value.copy(route = if (speaker) "speaker" else "earpiece")
+    }
+
     @Synchronized
     fun start(context: Context): Boolean {
         if (_active.value) return true
         if (!hasPermission(context)) return false
         _lastError.value = null
+        droppedFrames = 0L
+        _diagnostics.value = _diagnostics.value.copy(droppedFrames = 0, queuedFrames = 0)
 
         val minRecord = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
@@ -212,8 +244,10 @@ object VoiceChat {
                         filled += n
                     }
                     if (filled == frame.size) {
-                        _localSpeaking.value = averageLevel(frame) > 420
-                        EngineHolder.broadcastVoice(frame.copyOf())
+                        val level = averageLevel(frame)
+                        _localSpeaking.value = level > 420
+                        _diagnostics.value = _diagnostics.value.copy(inputLevel = level, route = if (outputSpeaker) "speaker" else "earpiece")
+                        EngineHolder.broadcastVoice(applyInputGain(frame))
                     }
                 }
             } finally {
@@ -248,6 +282,7 @@ object VoiceChat {
         automaticGainControl = null
         noiseSuppressor = null
         _localSpeaking.value = false
+        _diagnostics.value = AudioDiagnostics()
     }
 
     private fun fail(message: String, cause: Throwable?) {
@@ -269,7 +304,13 @@ object VoiceChat {
                 if (!queue.offer(audible)) {
                     queue.poll()
                     queue.offer(audible)
+                    droppedFrames += 1
                 }
+                _diagnostics.value = _diagnostics.value.copy(
+                    queuedFrames = queue.size,
+                    droppedFrames = droppedFrames,
+                    estimatedLatencyMs = queue.size * 20 + 20,
+                )
             }
         }
     }
@@ -357,7 +398,7 @@ object VoiceChat {
         var i = 0
         while (i + 1 < frame.size) {
             val sample = (frame[i].toInt() and 0xff) or (frame[i + 1].toInt() shl 8)
-            val boosted = (sample.toShort().toInt() * PLAYBACK_GAIN).toInt()
+            val boosted = (sample.toShort().toInt() * _outputGain.value).toInt()
                 .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
             amplified[i] = boosted.toByte()
             amplified[i + 1] = (boosted shr 8).toByte()
@@ -366,5 +407,18 @@ object VoiceChat {
         return amplified
     }
 
-    private const val PLAYBACK_GAIN = 1.35f
+    private fun applyInputGain(frame: ByteArray): ByteArray {
+        val gain = _inputGain.value
+        if (gain == 1.0f) return frame.copyOf()
+        val adjusted = ByteArray(frame.size)
+        var i = 0
+        while (i + 1 < frame.size) {
+            val sample = (frame[i].toInt() and 0xff) or (frame[i + 1].toInt() shl 8)
+            val boosted = (sample.toShort().toInt() * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            adjusted[i] = boosted.toByte()
+            adjusted[i + 1] = (boosted shr 8).toByte()
+            i += 2
+        }
+        return adjusted
+    }
 }

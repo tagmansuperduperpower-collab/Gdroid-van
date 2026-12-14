@@ -400,6 +400,11 @@ object EngineHolder {
         }
     }
 
+    /** Explicit user refresh; the existing coalescer prevents refresh storms. */
+    fun refreshUi() {
+        refreshStatus()
+    }
+
     // --- VPN / TUN coordination -------------------------------------------
 
     /** Engine asked for a tunnel. Establish immediately if VPN consent is already
