@@ -13,7 +13,7 @@
 # Xcode's cloud-managed kind, whose private key syncs through iCloud Keychain
 # and cannot be exported. A second Developer ID Application certificate under
 # the SAME team, issued from a CSR made anywhere, is what CI uses. The team is
-# what matters, not the certificate: `nullgatectl --update` compares the Team
+# what matters, not the certificate: `gvanctl --update` compares the Team
 # ID of an update against the installed app's, so a second certificate under
 # the same team updates silently and one under another team is refused.
 #
@@ -23,7 +23,7 @@ set -euo pipefail
 for required in CODESIGN_IDENTITY CERTIFICATE_P12 CERTIFICATE_PASSWORD; do
   [ -n "${!required:-}" ] || { echo "macos-keychain: $required is not set" >&2; exit 1; }
 done
-work="${RUNNER_TEMP:-$(mktemp -d)}/nullgate-signing"
+work="${RUNNER_TEMP:-$(mktemp -d)}/gvan-signing"
 mkdir -p "$work"
 keychain="$work/build.keychain-db"
 keychain_password="$(openssl rand -base64 24)"

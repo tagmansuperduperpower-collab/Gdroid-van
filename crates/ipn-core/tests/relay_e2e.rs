@@ -164,8 +164,8 @@ fn scratch(name: &str) -> std::path::PathBuf {
 }
 
 fn test_env() {
-    std::env::set_var("NULLGATE_DISABLE_TUN", "1");
-    std::env::set_var("NULLGATE_SECRETS_FILE_ONLY", "1");
+    std::env::set_var("GVAN_DISABLE_TUN", "1");
+    std::env::set_var("GVAN_SECRETS_FILE_ONLY", "1");
 }
 
 fn auto_approve(e: &Engine) {

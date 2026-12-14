@@ -43,18 +43,18 @@ fn env_u64(name: &str, default: u64) -> u64 {
 /// Spawn the watchdog onto the current Tokio runtime. `data_dir` is used only to
 /// locate the crash log for a synchronous "why we restarted" note (the async
 /// tracing writer can't be relied on to flush before `exit`). No-op if the limit
-/// is `NULLGATE_MEM_LIMIT_MB=0` or RSS can't be sampled on this platform.
+/// is `GVAN_MEM_LIMIT_MB=0` or RSS can't be sampled on this platform.
 pub fn spawn(data_dir: PathBuf) {
-    let limit_mb = env_u64("NULLGATE_MEM_LIMIT_MB", DEFAULT_LIMIT_MB);
+    let limit_mb = env_u64("GVAN_MEM_LIMIT_MB", DEFAULT_LIMIT_MB);
     if limit_mb == 0 {
-        tracing::info!("memory watchdog disabled (NULLGATE_MEM_LIMIT_MB=0)");
+        tracing::info!("memory watchdog disabled (GVAN_MEM_LIMIT_MB=0)");
         return;
     }
     if current_rss_bytes().is_none() {
         tracing::warn!("memory watchdog: RSS sampling unsupported on this platform; disabled");
         return;
     }
-    let interval = Duration::from_secs(env_u64("NULLGATE_MEM_CHECK_SECS", DEFAULT_INTERVAL_SECS).max(1));
+    let interval = Duration::from_secs(env_u64("GVAN_MEM_CHECK_SECS", DEFAULT_INTERVAL_SECS).max(1));
     let limit_bytes = limit_mb.saturating_mul(1024 * 1024);
     tracing::info!(
         "memory watchdog armed: limit {limit_mb} MB, checking every {}s",

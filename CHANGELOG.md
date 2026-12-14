@@ -13,7 +13,7 @@
 
 ## 1.7.0
 
-- Fixed the Sham/Nullgate community credit so it remains visible below every main dashboard tab.
+- Fixed the Sham/Gvan community credit so it remains visible below every main dashboard tab.
 - Kept the full **Gdroid van** name inside the app while using the short **GVAN** label outside the APK.
 - Added immersive fullscreen behavior for the Android phone interface, with transient system bars available by swipe.
 - Restored the Android application description and release description for v1.7.0.
@@ -40,7 +40,7 @@
 - Kept local nicknames and notes private to each device.
 
 
-All notable changes to Nullgate. Format follows [Keep a Changelog](https://keepachangelog.com).
+All notable changes to Gvan. Format follows [Keep a Changelog](https://keepachangelog.com).
 Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 
 ## [2.0.0] - 2026-12-14
@@ -102,7 +102,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 ## [1.0.0] - 2026-12-11
 
 ### Added
-- First Gdroid van release by Sham, forked from Nullgate for Android.
+- First Gdroid van release by Sham, forked from Gvan for Android.
 - Separate APKs for modern 64-bit phones (`arm64-v8a`) and older 32-bit phones
   (`armeabi-v7a`).
 - Initial Gdroid van roadmap covering Bot Gdroid van, profiles, friends, P2P
@@ -114,16 +114,16 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   are published to signed apt, dnf/zypper and pacman repositories at
   [apps.kznjk.com](https://apps.kznjk.com), so updates arrive with normal system updates.
   Installing a downloaded `.deb` or `.rpm` adds the repository automatically. Arch users add the
-  `[kznjk]` repository by hand or build the `nullgate` AUR package. The packages install under
+  `[kznjk]` repository by hand or build the `gvan` AUR package. The packages install under
   `/usr`, pull in the GTK runtime, enable the daemon (except on Arch, by convention), and carry no
   self-update timer. They refuse to install over the one-line tarball install; remove that first
-  with `sudo nullgatectl --uninstall`, which keeps your network and keys. CI installs and removes
+  with `sudo gvanctl --uninstall`, which keeps your network and keys. CI installs and removes
   the `.deb` under systemd and the `.rpm` on Fedora, and builds the PKGBUILD on Arch, before any
   release is published.
-- AppStream metadata, so software centers can describe Nullgate.
+- AppStream metadata, so software centers can describe Gvan.
 
 ### Changed
-- `nullgatectl` refuses to install, update or uninstall a copy that a package manager installed,
+- `gvanctl` refuses to install, update or uninstall a copy that a package manager installed,
   and says which command to use instead; `--status` shows who manages the install. The tray
   agent's autostart entry is now a shipped file rather than generated at install time, and it is
   inert if left behind after the app is removed.
@@ -131,7 +131,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 ### Fixed
 - **After an update, the tray icon could disappear until the next login.** A running program whose
   file was replaced sees its own path with ` (deleted)` appended on Linux, so the tray agent's
-  relaunch onto the new version, and its *Open Nullgate* item, pointed at a file that doesn't
+  relaunch onto the new version, and its *Open Gvan* item, pointed at a file that doesn't
   exist. The tarball installer hid this by restarting the agent itself; package upgrades don't.
 
 ## [0.7.1] - 2026-09-13
@@ -146,12 +146,12 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   ([iroh#4390](https://github.com/n0-computer/iroh/issues/4390), also
   [iroh#4509](https://github.com/n0-computer/iroh/issues/4509); unfixed upstream through 1.2.0): a
   candidate address whose QUIC path fails to open because the connection already holds its 8 paths
-  is re-queued once **per connection to that peer** and retried every 333 ms, so with Nullgate's
+  is re-queued once **per connection to that peer** and retried every 333 ms, so with Gvan's
   several connections per peer (mesh, gossip, docs, blobs) the queue multiplied every tick — 1–4 GB
   within 90 s of a start on Linux, a single ~80 GB allocation on Windows. Peers advertising
   unroutable addresses (IPv6 on a v4-only host, the members' own `10.99.0.x` TUN addresses) keep the
   path budget pinned and so keep it firing. iroh is now consumed from a patched fork
-  (`[patch.crates-io]` → `steeb-k/iroh`, branch `nullgate-1.0.0`, identical to 1.0.0 plus the fix)
+  (`[patch.crates-io]` → `Sham/iroh`, branch `gvan-1.0.0`, identical to 1.0.0 plus the fix)
   that deduplicates the queue and caps it at 64 addresses, with regression tests. The memory
   watchdog stays as a backstop and its messages no longer claim the old cause; the docs and source
   comments that carried the wrong diagnosis are corrected. See `docs/architecture.md`.
@@ -170,13 +170,13 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   release-keystore-signed Android APK, then publishes one GitHub release with all five assets in a
   single call after a version gate (tag == workspace version == Android `versionName`/`versionCode`).
   `v<ver>-test<N>` tags publish a prerelease the updaters ignore, for rehearsals. Modeled on
-  `steeb-k/commune`'s pipeline. See `docs/ci-release.md` and `docs/releasing.md`.
+  `Sham/commune`'s pipeline. See `docs/ci-release.md` and `docs/releasing.md`.
 ### Changed
 - **Both desktop updaters now verify what they download.** Windows refuses an MSI whose Authenticode
-  status is not `Valid`; macOS `nullgatectl` refuses a bundle that fails `codesign --verify` or whose
+  status is not `Valid`; macOS `gvanctl` refuses a bundle that fails `codesign --verify` or whose
   Team ID differs from the installed app's (an older ad-hoc install accepts either, so it migrates).
 - `scripts/package-macos.sh` signs with `CODESIGN_IDENTITY` when set (hardened runtime + timestamp)
-  and notarizes with `NULLGATE_NOTARIZE=1`; ad-hoc remains the default on a dev box.
+  and notarizes with `GVAN_NOTARIZE=1`; ad-hoc remains the default on a dev box.
 
 ## [0.7.0] - 2026-08-31
 
@@ -202,7 +202,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   and GUI uniqueness relied on GApplication, whose deduplication runs over GLib's autolaunched
   D-Bus session bus — and when that bus's published address goes stale (its helper process dies,
   or a temp cleanup deletes its nonce file), every launch silently becomes its own primary, so
-  each "Open Nullgate" spawned another agent and another tray icon until the next logoff. Both
+  each "Open Gvan" spawned another agent and another tray icon until the next logoff. Both
   roles now guard themselves with named kernel mutexes (crash-safe: the claim dies with the
   process), and a second GUI launch signals a named event so the existing window comes forward —
   mirroring the `flock`-based guard macOS has had all along.
@@ -282,7 +282,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   was toggled off and on. iroh's own network monitor is a no-op on Android, so the endpoint kept
   stale sockets after any network change; the app now watches connectivity
   (`ConnectivityManager`) and hands iroh the change hint (`Endpoint::network_change`) plus a
-  recovery burst that re-seeds and redials every member. When a foreign VPN takes over, Nullgate
+  recovery burst that re-seeds and redials every member. When a foreign VPN takes over, Gvan
   now quiesces (drops the mesh and tunnel) instead of burning battery on a dead data plane, and
   resumes automatically once the other VPN is gone.
 
@@ -290,7 +290,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 
 ### Added
 - **Windows on ARM: a native ARM64 build and installer**
-  (`nullgate-<ver>-windows-arm64.msi`). Windows on ARM already ran the x86_64 build under
+  (`gvan-<ver>-windows-arm64.msi`). Windows on ARM already ran the x86_64 build under
   emulation, but only in the sense that the app opened: `wintun.dll` is backed by a **kernel
   driver**, an ARM64 kernel will not load an x64 one, and an emulated x64 process cannot load
   the ARM64 DLL instead — so routing, the entire point of the product, silently did not work.
@@ -318,7 +318,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 ## [0.4.0] - 2026-07-13
 
 ### Fixed
-- **A GUI/daemon version mismatch reported itself as "The Nullgate service isn't running".** The
+- **A GUI/daemon version mismatch reported itself as "The Gvan service isn't running".** The
   service was running perfectly well; it just spoke a different IPC protocol version — so the one
   message that could have told you to update the other half was replaced, a frame after it appeared,
   by one that sent you to restart a service that was already up. `stream_events` returned the same
@@ -383,7 +383,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   tell you — the symptom is peers quietly losing sight of this device.
 
 ### Changed
-- **`nullgate-cli relay add` no longer takes `--token`; it asks for the token.** Passing a secret as
+- **`gvan-cli relay add` no longer takes `--token`; it asks for the token.** Passing a secret as
   an argument put it in the shell's history file and in every other local user's view of `ps` — a
   leak to exactly the readers that root ownership of the data dir is meant to exclude. It is now
   read with echo off (from the terminal, or from stdin when piped, so scripting still works), and a
@@ -406,7 +406,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   groups went mutually invisible while the relay was up and authenticating normally. `preferred`
   was, in effect, identical to `only`. It now keeps both sets in the map, with the path selector
   biasing traffic onto your relay, so partial deployment is no longer fatal.
-- **`nullgate-cli relay add` hung indefinitely, and the relay only took effect after a daemon
+- **`gvan-cli relay add` hung indefinitely, and the relay only took effect after a daemon
   restart.** `Endpoint::insert_relay`/`remove_relay` await iroh's bounded socket-actor channel,
   which a peer stuck sending to an unreachable relay can block indefinitely — so the call blocked
   for 20+ minutes on a live mesh, *after* writing `relays.cbor` but *before* swapping the in-memory
@@ -421,7 +421,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   daemon now cancels an in-flight request when the client disconnects.
 - **A non-root daemon crashed instead of falling back to a writable log directory.** `resolve_log_dir`
   accepted any candidate that `create_dir_all` returned `Ok` for — which includes an existing,
-  root-owned `/var/log/nullgate` — and then panicked inside `tracing_appender` with
+  root-owned `/var/log/gvan` — and then panicked inside `tracing_appender` with
   `PermissionDenied`. It now probes writability before accepting a directory.
 
 ### Added
@@ -437,8 +437,8 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   same URL and token. That warning is the single change most likely to prevent a repeat.
 
 ### Changed
-- **Installer/`nullgatectl` header art.** The `install.sh` bootstrap and the `nullgatectl`
-  manager (Linux + macOS) now print the full-colour Nullgate logo on a colour-capable
+- **Installer/`gvanctl` header art.** The `install.sh` bootstrap and the `gvanctl`
+  manager (Linux + macOS) now print the full-colour Gvan logo on a colour-capable
   interactive terminal. On pipes, log files, dumb terminals, or when `NO_COLOR` is set they
   fall back to the plain block-glyph wordmark, so redirected output never gets escape codes.
 - IPC protocol → **v5**: `GetRelays` answers with a `RelayStatus` (settings + apply state) instead
@@ -457,13 +457,13 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   all night long. The daemon now watches system power state: it leaves the network before the
   machine sleeps (peers see a clean disconnect instead of an idle timeout) and rejoins only on a
   full wake, ignoring dark wakes. A device the user had manually disconnected stays disconnected.
-  Set `NULLGATE_DISABLE_POWER_EVENTS=1` to restore the old behavior.
+  Set `GVAN_DISABLE_POWER_EVENTS=1` to restore the old behavior.
 
 ### Added
 - **Custom relay servers.** A device can use its own self-hosted iroh relay(s) instead of the
   public n0 ones, with an optional per-relay access token (sent as `Authorization: Bearer` on the
   relay handshake). Configure from the GUI (**Relay servers** on the main screen, also reachable
-  from the "No network yet" page) or the CLI (`nullgate-cli relay add/remove/mode/show/clear`).
+  from the "No network yet" page) or the CLI (`gvan-cli relay add/remove/mode/show/clear`).
   Two policies: **preferred** (default) — run on the custom relays, automatically fall back to the
   public relays while none is reachable and return when one recovers (`engine::relay_watchdog`);
   or **only** — never contact the public relays. A custom iroh `PathSelector`
@@ -472,7 +472,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   the **live** endpoint with no daemon restart, and are per-device (every member should configure
   the same relays — a token-protected relay rejects clients without the token). IPC protocol
   bumped to v4 (`GetRelays`/`SetRelays`/`Relays`); `NetworkStatus` gained `relay_fallback`
-  (surfaced in Diagnostics and `nullgate-cli status`). New ignored e2e (`relay_e2e`) covers the
+  (surfaced in Diagnostics and `gvan-cli status`). New ignored e2e (`relay_e2e`) covers the
   live relay-map swap; `examples/relay_probe.rs` probes a real relay's HTTPS + QUIC endpoints and
   token enforcement.
 
@@ -503,22 +503,22 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 ### Fixed
 - **macOS: a new tray icon appeared every time the GUI was opened.** The tray agent relied on
   GApplication's single-instance guarantee, which GLib implements over a D-Bus session bus — and
-  macOS has none. Every `nullgate --agent` therefore became its own "primary" instance, and since
+  macOS has none. Every `gvan --agent` therefore became its own "primary" instance, and since
   the GUI spawns the agent on each start, the icons piled up (four live agents were observed after a
   few launches). On macOS the agent now takes an exclusive `flock` on a per-uid lock file and exits
   quietly if another agent already holds it. The macOS installer also stops any stray agents — the
   GUI-spawned ones aren't launchd's to `bootout` — and waits for them to exit before restarting the
   tray, so an upgrade can't leave an agent running from the replaced bundle.
-- **macOS: the tray's "Open Nullgate" opened a duplicate window** when one was already up — the same
+- **macOS: the tray's "Open Gvan" opened a duplicate window** when one was already up — the same
   missing-D-Bus cause. The GUI now claims a per-uid `flock` plus a small unix socket; a second launch
-  pokes that socket so the existing window presents itself, then exits. (`open -a Nullgate.app` looks
+  pokes that socket so the existing window presents itself, then exits. (`open -a Gvan.app` looks
   like the natural fix and is not: the agent runs the bundle's `CFBundleExecutable`, so Launch
   Services considers the app already running and just activates the *headless agent* — no window
   ever appears.)
 - **macOS: the login tray agent never picked up a changed LaunchAgent plist.** `launchctl bootstrap`
   is a no-op on an already-loaded job, so machines that first loaded the pre-0.2.0 plist kept
-  launching `nullgate --minimized` (a GUI window) instead of `--agent`, indefinitely — and once the
-  bundle was replaced underneath it, launchd's spawns died with `OS_REASON_CODESIGNING`. `nullgatectl`
+  launching `gvan --minimized` (a GUI window) instead of `--agent`, indefinitely — and once the
+  bundle was replaced underneath it, launchd's spawns died with `OS_REASON_CODESIGNING`. `gvanctl`
   now `bootout`s the job before loading the plist from disk, and verifies the agent actually came up.
 - **Intermittent connection drops to remote peers.** Two causes, both in `ipn-core`:
   - The maintenance tick re-dialed *every* member — including unreachable ones — through the
@@ -548,8 +548,8 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 - **Refreshed the app + tray icon artwork.** New "gate" mark (a circular badge) replaces the
   previous square icon across every platform, regenerated through the same pipeline: the Windows
   `.ico`, the per-size Linux hicolor PNGs, the macOS `AppIcon.icns`, the Android launcher mipmaps,
-  and the Android status-bar silhouette (`ic_stat_nullgate`). Canonical filenames
-  (`img/nullgate-icon*`, `img/nullgate-tray-icon*`) are unchanged, so no build wiring changed; the
+  and the Android status-bar silhouette (`ic_stat_gvan`). Canonical filenames
+  (`img/gvan-icon*`, `img/gvan-tray-icon*`) are unchanged, so no build wiring changed; the
   previous art moved to `img/old/`.
 
 ## [0.3.0] - 2026-07-05
@@ -558,7 +558,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   background tray agent.** Previously the whole GUI ran hidden at all times to host the tray, so
   closing (or crashing) the GUI made the tray icon vanish even though the network kept running — and
   the daemon, the part that actually matters, had no presence in the tray. Now a small headless
-  agent (`nullgate --agent`) autostarts at login, owns the tray icon and all desktop notifications
+  agent (`gvan --agent`) autostarts at login, owns the tray icon and all desktop notifications
   ("came online", "wants to join"), and launches the GUI on demand. The GUI is a normal window:
   **closing it just closes it**; the daemon and tray keep running. The tray persists even if the GUI
   crashes.
@@ -566,22 +566,22 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   used to start only from the login autostart entry, so a fresh install (or any session where
   autostart hadn't fired) showed no tray icon until the next login. Now it's (re)launched from every
   angle a session offers — and, being single-instance, a redundant launch is a harmless no-op:
-  - **opening the GUI** spawns the agent, so the tray appears the first time you open Nullgate;
+  - **opening the GUI** spawns the agent, so the tray appears the first time you open Gvan;
   - **installing/upgrading** launches it in your session as the installer's last step — on Linux and
-    macOS via `nullgatectl` (a re-login is no longer needed), and on Windows via the auto-updater's
+    macOS via `gvanctl` (a re-login is no longer needed), and on Windows via the auto-updater's
     user-session relaunch;
   - **login** autostart remains the backstop.
 
   (The agent is independent of the privileged daemon, which — running in an isolated system session —
   can't and doesn't draw UI, so it's deliberately not one of these triggers.)
-- **Desktop: a "Restart Nullgate daemon" item in the tray menu.** Bounces the privileged daemon
+- **Desktop: a "Restart Gvan daemon" item in the tray menu.** Bounces the privileged daemon
   (raising your OS's admin prompt) without opening the GUI — on Windows, Linux, and macOS. On
-  Windows the restart now **elevates the code-signed daemon directly** (a new `nullgate-daemon
+  Windows the restart now **elevates the code-signed daemon directly** (a new `gvan-daemon
   restart` subcommand via the `runas` verb) instead of shelling out to PowerShell, so there's no
-  PowerShell dependency and the UAC prompt shows the *Nullgate* publisher. The GUI's status-banner
+  PowerShell dependency and the UAC prompt shows the *Gvan* publisher. The GUI's status-banner
   "Restart service" button uses the same path.
-- **Desktop: clicking a notification now opens Nullgate.** Peer/join notifications carry a default
-  click action (and an "Open Nullgate" button) that brings up the GUI — via the notification action
+- **Desktop: clicking a notification now opens Gvan.** Peer/join notifications carry a default
+  click action (and an "Open Gvan" button) that brings up the GUI — via the notification action
   on Linux/macOS and the toast activation on Windows.
 - **Desktop: a "Start service" / "Restart service" button on the status banner.** When the
   background service is stopped (or reachable but offline / not routing), the app now shows a
@@ -590,10 +590,10 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   instead of making you open a terminal. The banner clears itself once the service reconnects.
 
 ### Fixed
-- **macOS: Nullgate now shows up in Spotlight (and "Open With") after install.** The installer
-  copied `Nullgate.app` into `/Applications` with a plain `sudo cp -R`, which never triggered the
+- **macOS: Gvan now shows up in Spotlight (and "Open With") after install.** The installer
+  copied `Gvan.app` into `/Applications` with a plain `sudo cp -R`, which never triggered the
   Launch Services registration + Spotlight import that a Finder drag does — so the app ran but was
-  invisible to Spotlight search. `nullgatectl` now registers the bundle with `lsregister` and runs
+  invisible to Spotlight search. `gvanctl` now registers the bundle with `lsregister` and runs
   `mdimport` after every install **and update** (a bundle replacement can stale out the existing
   Launch Services record), and copies the bundle with `ditto` instead of `cp -R` to preserve its
   signature/xattr metadata cleanly.
@@ -605,20 +605,20 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   row and restores it after any rebuild, so focus survives regardless of what triggers one. Also
   dropped the volatile `observed_addr` (an ip:port whose UDP port flaps as iroh re-probes paths) from
   the render signature so the page stops needlessly rebuilding every few seconds in the first place.
-- **Windows: the tray GUI now restarts after an auto-update.** The daily `NullgateUpdate` task
+- **Windows: the tray GUI now restarts after an auto-update.** The daily `GvanUpdate` task
   runs as SYSTEM (session 0) while the GUI runs in the logged-in user's interactive session, so
   the MSI's Restart Manager could close the GUI but never relaunch it across that boundary —
   leaving the daemon updated but the tray app gone (or stale) until the next login. The updater
-  (`packaging/windows/nullgate-update.ps1`) now closes the GUI before applying the MSI (so
-  `nullgate.exe` swaps in place with no pending reboot) and relaunches it minimized in the user's
+  (`packaging/windows/gvan-update.ps1`) now closes the GUI before applying the MSI (so
+  `gvan.exe` swaps in place with no pending reboot) and relaunches it minimized in the user's
   session via a one-shot Interactive scheduled task. Linux/macOS already self-relaunch on the
   daemon's version change (`ipn-gui` `restart_self`), where the updater shares the user session;
   this closes the Windows-only gap.
 
 ### Changed
 - **Desktop: login autostart now launches the tray agent, not the full GUI.** The per-user
-  autostart entry (Windows Run key, macOS LaunchAgent, Linux XDG autostart) runs `nullgate --agent`
-  — a fraction of the footprint of the old always-hidden GUI. The tray's **"Quit Nullgate"**
+  autostart entry (Windows Run key, macOS LaunchAgent, Linux XDG autostart) runs `gvan --agent`
+  — a fraction of the footprint of the old always-hidden GUI. The tray's **"Quit Gvan"**
   disconnects from the network and quits the agent; the GUI window closes independently.
 - **Desktop: status and join-request alerts now use full-width `adw::Banner`s.** The
   "service not running" state moved from a full-page notice to a proper banner (with the new Start
@@ -643,35 +643,35 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 
 ## [0.2.5] - 2026-07-05
 ### Fixed
-- **Cmd+Q now hides Nullgate to the tray on macOS** (previously it did nothing — the quit
+- **Cmd+Q now hides Gvan to the tray on macOS** (previously it did nothing — the quit
   accelerator was bound only to `<Ctrl>q`, and Cmd is the Meta modifier on macOS). Cmd+Q now
   matches the window's close button / Alt+F4 elsewhere: it hides the window and leaves the app
-  running in the tray. Fully quitting stays reserved for the tray's "Quit Nullgate" item.
+  running in the tray. Fully quitting stays reserved for the tray's "Quit Gvan" item.
 - **macOS routing now actually turns on.** The TUN interface was always created with the fixed
-  name `nullgate`, which macOS's `utun` kernel control rejects (utun devices must be named
+  name `gvan`, which macOS's `utun` kernel control rejects (utun devices must be named
   `utunN`), so `RealTun::open` failed on macOS and the app permanently showed the "Routing off —
   start the daemon elevated to carry traffic" banner even with an assigned `10.99.0.x` address.
   The interface is now only explicitly named on Windows/Linux; on macOS the OS assigns the utun
   index.
 
 ### Changed
-- **Release/distribution repo renamed `iroh-private-network` → `nullgate`.** Updated the
+- **Release/distribution repo renamed `iroh-private-network` → `gvan`.** Updated the
   in-product updaters (`packaging/{windows,linux,macos}` update scripts), `install.sh`, the systemd
   unit `Documentation=` URLs, `INSTALL.txt` files, the workspace `repository` field, the GUI
   About-window website/issue URLs, and the docs/README release links to
-  `github.com/steeb-k/nullgate`. The `NULLGATE_BINARIES_REPO` override still lets you point the
+  `github.com/tagmansuperduperpower-collab/Gdroid-van`. The `GVAN_BINARIES_REPO` override still lets you point the
   updaters elsewhere.
 
 ## [0.2.4] - 2026-07-04
 ### Changed
 - **New app + tray icons across every platform.** The redrawn "gate" mark replaces the old
-  `icon-stacked`/`tray-icon-splash` art. The main app icon now ships as `img/nullgate-icon.*`
-  (a fresh multi-resolution `img/nullgate-icon.ico` embedded in the Windows `.exe`, the per-size
+  `icon-stacked`/`tray-icon-splash` art. The main app icon now ships as `img/gvan-icon.*`
+  (a fresh multi-resolution `img/gvan-icon.ico` embedded in the Windows `.exe`, the per-size
   hicolor PNGs for Linux, and the macOS `AppIcon.icns` — now with a native 1024 slot instead of an
-  upscale). The tray/status icon is `img/nullgate-tray-icon-64.png` on Windows/macOS/Linux. On
+  upscale). The tray/status icon is `img/gvan-tray-icon-64.png` on Windows/macOS/Linux. On
   Android the launcher icon becomes the new main icon (bitmap mipmaps, replacing the old adaptive
   vector) and the foreground-service notification uses a white-silhouette status icon
-  (`ic_stat_nullgate`) derived from the tray mark, replacing the stock lock glyph.
+  (`ic_stat_gvan`) derived from the tray mark, replacing the stock lock glyph.
 
 ## [0.2.3] - 2026-07-03
 ### Added
@@ -681,12 +681,12 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   (`socket::mapped_addrs::AddrMap`, [iroh#4293](https://github.com/n0-computer/iroh/issues/4293)) —
   which the captured minidump showed reaching a single ~80 GB allocation before the `0xc0000409`
   OOM abort. The cache lives inside the iroh node (built once per process, never rebuilt), so only a
-  restart reclaims it. Overrides: `NULLGATE_MEM_LIMIT_MB` (`0` disables), `NULLGATE_MEM_CHECK_SECS`.
+  restart reclaims it. Overrides: `GVAN_MEM_LIMIT_MB` (`0` disables), `GVAN_MEM_CHECK_SECS`.
   Remove once the upstream eviction fix ships. `ipn-daemon/src/watchdog.rs`; see
   `docs/architecture.md`.
 - **"Came online" notification debounce.** To absorb the brief presence blips from those
   watchdog restarts, the desktop app only announces a peer as back online once it has been offline
-  for at least 2 minutes (`NULLGATE_ONLINE_DEBOUNCE_SECS`), so a restarting device no longer spams
+  for at least 2 minutes (`GVAN_ONLINE_DEBOUNCE_SECS`), so a restarting device no longer spams
   every machine on the mesh. Pure decision logic factored out of `notify_newly_online` with unit
   tests.
 
@@ -699,9 +699,9 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   messages (`… has overflowed its stack`, `memory allocation of N bytes failed`, `fatal runtime
   error: …`) are captured instead of discarded, and (2) installs a vectored exception handler that
   logs the code + faulting address of first-chance hardware faults (access violation, stack
-  overflow) before they abort. The MSI also registers **WER LocalDumps** for `nullgate-daemon.exe`
-  (minidump to `%ProgramData%\Nullgate\logs\dumps`) so even a bare fastfail leaves an analyzable
-  dump. New `NULLGATE_CRASH_SELFTEST=av|stackoverflow|abort` (and `NULLGATE_FORCE_NO_CONSOLE=1`)
+  overflow) before they abort. The MSI also registers **WER LocalDumps** for `gvan-daemon.exe`
+  (minidump to `%ProgramData%\Gvan\logs\dumps`) so even a bare fastfail leaves an analyzable
+  dump. New `GVAN_CRASH_SELFTEST=av|stackoverflow|abort` (and `GVAN_FORCE_NO_CONSOLE=1`)
   exercise these paths. See `docs/building.md`.
 
 ### Fixed
@@ -717,7 +717,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 
 ## [0.2.1] - 2026-07-01
 ### Added
-- **Headless verification over the CLI.** `nullgate-cli` can now drive a full join without a GUI.
+- **Headless verification over the CLI.** `gvan-cli` can now drive a full join without a GUI.
   `join <ticket>` prints the join **verification code as words** (e.g. `Rocket`, `Anchor`, …)
   instead of emojis — a terminal can't reliably show or compare the glyphs — and blocks until a
   member approves. A new `watch` command streams incoming join requests with the same words plus
@@ -730,17 +730,17 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   `file:line`, and a backtrace **synchronously** to a crash log before the process exits — so a
   crash's cause is captured even under a service manager (previously `tracing` went to a discarded
   stdout, leaving Windows service crashes — a Rust panic surfacing as a `0xc0000409` fastfail —
-  invisible). Logs live in `%ProgramData%\Nullgate\logs` (Windows), `/var/log/nullgate` (Linux),
-  and `/Library/Logs/Nullgate` (macOS); override with `NULLGATE_LOG_DIR`. Windows service install
-  (both `nullgate-daemon install` and the MSI, via `util:ServiceConfig`) now configures SCM
+  invisible). Logs live in `%ProgramData%\Gvan\logs` (Windows), `/var/log/gvan` (Linux),
+  and `/Library/Logs/Gvan` (macOS); override with `GVAN_LOG_DIR`. Windows service install
+  (both `gvan-daemon install` and the MSI, via `util:ServiceConfig`) now configures SCM
   failure actions (restart after 5s/15s/60s, reset the counter after a day) to match Linux
   (`Restart=on-failure`) and macOS (`KeepAlive`); the Linux unit also disables the systemd
-  start-rate limit so a crash-loop keeps recovering. New hidden `nullgate-daemon recover` command
+  start-rate limit so a crash-loop keeps recovering. New hidden `gvan-daemon recover` command
   applies recovery to an already-installed Windows service without a reinstall, and
-  `NULLGATE_PANIC_SELFTEST=1` forces a panic to validate the crash-log + restart pipeline. See
+  `GVAN_PANIC_SELFTEST=1` forces a panic to validate the crash-log + restart pipeline. See
   `docs/building.md`.
-- **macOS build (first published artifact).** Nullgate now builds a self-contained, universal
-  (arm64 + x86_64) `Nullgate.app` tarball for macOS. GTK is bundled from **conda-forge** rather
+- **macOS build (first published artifact).** Gvan now builds a self-contained, universal
+  (arm64 + x86_64) `Gvan.app` tarball for macOS. GTK is bundled from **conda-forge** rather
   than Homebrew so the dylibs carry `minos 11.0` and the app runs on macOS 11+, regardless of the
   build host's OS (a Homebrew build on a modern Mac would stamp an unusably high floor). New
   `scripts/setup-conda-macos.sh` creates the conda-forge GTK env(s); `scripts/package-macos.sh`
@@ -751,17 +751,17 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   one-liner `install.sh` already handles macOS. See `docs/macos-packaging.md`.
 
 ### Changed
-- **Linux installer no longer implies GTK is mandatory.** `nullgatectl --install` treated missing
+- **Linux installer no longer implies GTK is mandatory.** `gvanctl --install` treated missing
   GTK libraries as a blocking "install … then re-run" warning, but GTK is needed only by the
-  desktop GUI — the daemon and `nullgate-cli` are headless and don't link it. The message is now a
+  desktop GUI — the daemon and `gvan-cli` are headless and don't link it. The message is now a
   note that the install completes and works headlessly, and `INSTALL.txt` / the README / the Linux
   packaging doc say the same.
-- **Install-script wordmark banner.** The `install.sh` one-liner and both `nullgatectl` managers
-  (Linux + macOS) now print the Nullgate wordmark at the top of their output.
+- **Install-script wordmark banner.** The `install.sh` one-liner and both `gvanctl` managers
+  (Linux + macOS) now print the Gvan wordmark at the top of their output.
 
 ## [0.2.0]
 ### Added
-- **Android app (initial).** Nullgate now builds and runs on Android: a Kotlin/Compose UI over a
+- **Android app (initial).** Gvan now builds and runs on Android: a Kotlin/Compose UI over a
   new `ipn-mobile` UniFFI facade that runs `ipn-core` in-process inside a foreground service — no
   separate daemon. Full feature parity with the desktop app (create/join, roster with live
   presence, emoji-SAS join approval, tickets incl. single-use + controller, member roles, freeze/
@@ -792,9 +792,9 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   SAS is emitted during the handshake (before the network activates), but the UI only rendered it
   inside the member list, which doesn't exist until the join is accepted; it's now a top-level
   overlay shown while joining.
-- **Windows: pin the GLib program/application name to "Nullgate"** so the running GTK process can't
+- **Windows: pin the GLib program/application name to "Gvan"** so the running GTK process can't
   surface under the crate codename. (The executable already embeds `FileDescription`/`ProductName`
-  = "Nullgate"; if Task Manager still shows the old name, Windows is caching stale version info for
+  = "Gvan"; if Task Manager still shows the old name, Windows is caching stale version info for
   that exe path.)
 
 ## [0.1.8]
@@ -810,7 +810,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 - **Per-member notes.** Each member's detail page now has a **Notes** entry (below Status, for
   members other than this device) that opens a full-height editable text area. Notes are stored
   **locally** and never shared with other members (like nicknames). They autosave when you leave
-  the field. CLI `nullgate-cli note <node-id> [text]`.
+  the field. CLI `gvan-cli note <node-id> [text]`.
 
 ### Changed
 - **Flyout Back steps back one level** instead of jumping to the main page. Drilling member →
@@ -820,7 +820,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 ### Fixed
 - **Linux launcher/dock icon now resolves.** The `.desktop` was missing `StartupWMClass`, so the
   desktop environment couldn't tie the running window to the launcher entry and fell back to a
-  generic/broken icon. Added `StartupWMClass=io.github.steeb_k.Nullgate` (matching the app ID, as
+  generic/broken icon. Added `StartupWMClass=io.github.sham.Gvan` (matching the app ID, as
   GTK reports it). Also regenerated the multi-size Windows `.ico` from the per-size PNGs.
 - **Using a spent or expired join code now gives a clear message instead of silently failing.**
   Single-use codes (and stale codes superseded by regeneration) are validated at the moment of
@@ -839,7 +839,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   tickets, but can't view the originator key, rotate the secret, or delete the network.
   **Originators** (master-key holders) keep full authority and additionally issue Controller
   tickets and promote/demote members. Any tier can still import the originator key to *become* an
-  originator. New roster ops `SetRole`/`SetInvite`; CLI `nullgate-cli role <node-id> <peer|controller>`.
+  originator. New roster ops `SetRole`/`SetInvite`; CLI `gvan-cli role <node-id> <peer|controller>`.
 - **Tiered, invalidatable join tickets.** "Peer management" (formerly "Show join ticket") shows
   "Show join ticket (Peer level)" to Controllers and additionally "Show join ticket (Controller
   level)" to Originators, each with a hover tooltip explaining the tier. **Controller tickets are
@@ -850,7 +850,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   lists the last 30 days of administrative actions — adds, removals, role changes, invite
   regenerations, freezes, renames — each with the time, the actor, and what they did. It's derived
   from the signed roster history, so it's tamper-evident and identical for everyone. CLI
-  `nullgate-cli log`.
+  `gvan-cli log`.
 - **Per-device access switches (Controllers/Originators).** On your own device page:
   **"Disable remote access"** — a one-way block (stateful connection tracking) so you can still
   reach other members but no one can initiate to you; your row turns its dot yellow, shows "Access
@@ -882,34 +882,34 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   (its enabling is implicit), and the IPC protocol version was bumped to **2** so a GUI can't
   silently talk to an older daemon that doesn't understand the new tier/access requests.
 - **Windows desktop notifications work again.** They were silently dropped (a workaround for a
-  stray second tray icon). Nullgate now shows **native Action Center toasts** on Windows — the
+  stray second tray icon). Gvan now shows **native Action Center toasts** on Windows — the
   "running in the tray" notice the first time you close the window, plus peer-online and
   join-request alerts — via WinRT instead of GLib's `GNotification` (whose Windows backend spawned
-  the extra tray icon). The app registers an AppUserModelID (`io.github.steeb_k.Nullgate`) at
-  startup and on the Start-menu shortcut so toasts are attributed to Nullgate. The 30s
+  the extra tray icon). The app registers an AppUserModelID (`io.github.sham.Gvan`) at
+  startup and on the Start-menu shortcut so toasts are attributed to Gvan. The 30s
   same-message throttle now applies on all platforms.
 - **Verification-code emoji render in color on Windows** (e.g. ✂️ showed as a tofu box). The SAS
   emojis now pin an emoji-capable font (Segoe UI Emoji / Noto Color Emoji / Apple Color Emoji)
   rather than inheriting the pinned `Segoe UI Variable Text` UI font, which lacks several glyphs.
 - **Rebrand leftovers that the OS/UI still showed as "ipn".** Task Manager listed the GUI process
   as `ipn-gui` because the embedded Windows version-info strings (FileDescription/ProductName)
-  still defaulted from the crate name — they're now pinned to **Nullgate**. The TUN network
-  adapter is now named `nullgate` (was `ipn`) in Network Connections / `ip link`, and the
-  fallback device name shown to peers when the OS hostname is unreadable is now `nullgate-device`.
+  still defaulted from the crate name — they're now pinned to **Gvan**. The TUN network
+  adapter is now named `gvan` (was `ipn`) in Network Connections / `ip link`, and the
+  fallback device name shown to peers when the OS hostname is unreadable is now `gvan-device`.
 
 ## [0.1.4]
 ### Changed
 - **Join-ticket and recovery-code prefixes rebranded.** Tickets now start `ng1…` and originator
-  recovery codes `ngkey1…` (were `ipn1…`/`ipnkey1…`), finishing the Nullgate rename. Tickets/codes
+  recovery codes `ngkey1…` (were `ipn1…`/`ipnkey1…`), finishing the Gvan rename. Tickets/codes
   minted by 0.1.3 or earlier won't parse — re-share the ticket from a 0.1.4 device.
 
 ## [0.1.3]
 ### Changed
-- **Rebranded to "Nullgate".** The application is now **Nullgate** everywhere it's visible — the
-  window/About/tray/notifications, the Windows service (**NullgateDaemon**) and scheduled task
-  (**NullgateUpdate**), the **process names** (`nullgate`, `nullgate-daemon`, `nullgate-cli`), the
-  Linux/macOS manager (**`nullgatectl`**), the app-id (`io.github.steeb_k.Nullgate`), install
-  paths (`Program Files\Nullgate`), the data dir / IPC socket, and the `NULLGATE_*` env vars.
+- **Rebranded to "Gvan".** The application is now **Gvan** everywhere it's visible — the
+  window/About/tray/notifications, the Windows service (**GvanDaemon**) and scheduled task
+  (**GvanUpdate**), the **process names** (`gvan`, `gvan-daemon`, `gvan-cli`), the
+  Linux/macOS manager (**`gvanctl`**), the app-id (`io.github.sham.Gvan`), install
+  paths (`Program Files\Gvan`), the data dir / IPC socket, and the `GVAN_*` env vars.
   **Fresh start:** the new identity/paths mean existing local networks are not carried over —
   remove the old install first (Windows: uninstall the old MSI; Linux: old `--uninstall`) and
   re-create your network. The repo stays `iroh-private-network`; crate names stay `ipn-*`.
@@ -921,14 +921,14 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 ### Fixed
 - **Duplicate desktop notifications are throttled** to once per 30s per message — fixes the burst
   of repeated "came online" toasts when a peer flaps offline/online during an update.
-- **Linux launcher icon now shows.** `nullgatectl` installs the `.desktop` + hicolor icons under
+- **Linux launcher icon now shows.** `gvanctl` installs the `.desktop` + hicolor icons under
   `/usr/share` (which is always in `XDG_DATA_DIRS` and has the theme's `index.theme`) instead of
   `/usr/local/share`, so the icon resolves and `gtk-update-icon-cache` works.
 
 ## [0.1.2]
 ### Changed
-- **Branding: the desktop app is "Nullgate".** The main window header now reads **Iroh Private
-  Network** with **Nullgate <version>** beneath it. "Nullgate" is the product name for the GUI
+- **Branding: the desktop app is "Gvan".** The main window header now reads **Iroh Private
+  Network** with **Gvan <version>** beneath it. "Gvan" is the product name for the GUI
   in the UI and docs; `ipn-gui` stays as the codebase codename.
 
 ### Added
@@ -946,11 +946,11 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 ### Added
 - **Launch on login, minimized to the tray.** Installs an auto-start entry so the GUI comes up
   hidden in the tray at each login — Windows (per-machine Run key in the MSI), Linux (XDG
-  autostart, already added by `nullgatectl`), macOS (login LaunchAgent). The daemon already auto-starts,
+  autostart, already added by `gvanctl`), macOS (login LaunchAgent). The daemon already auto-starts,
   so a reboot brings the tray up with the network live; click the tray icon to open the window.
 
 ### Fixed
-- **Linux/macOS updater aborted with exit 23.** `nullgatectl --update` used `set -o pipefail` with
+- **Linux/macOS updater aborted with exit 23.** `gvanctl --update` used `set -o pipefail` with
   `curl | grep -m1 …` extraction pipelines; the early-closing consumer made curl exit with EPIPE
   (code 23), which `pipefail` propagated and `set -e` turned into an abort — even though the value
   was read fine. Dropped `pipefail` (results are guarded; critical ops use `|| die`).
@@ -965,7 +965,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 
 ## [0.1.0]
 ### Changed
-- **About dialog cleaned up.** Shows the app icon and the name "Nullgate", developer
+- **About dialog cleaned up.** Shows the app icon and the name "Gvan", developer
   "kznjk", and **Website** + **Report an Issue** links (to the GitHub repo / issues); the
   "Details" page is gone. The About row no longer shows a "›" chevron (it opens a dialog, not a
   flyout). The bundled `icon-spin` is registered into the icon theme at startup so it appears in
@@ -984,7 +984,7 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   > 1 week)**. Last-seen is persisted so the red state survives daemon restarts.
 - **New app icon** (`img/icon-spin.*`): embedded in the Windows `.exe` and installed as the Linux
   hicolor icon. The tray icon is unchanged. (Takes effect on the next build.)
-- **GUI redesigned (SEED-style).** A static "Nullgate / Nullgate" titlebar; a stylesheet
+- **GUI redesigned (SEED-style).** A static "Gvan / Gvan" titlebar; a stylesheet
   borrowed from seed-sync-gtk (frameless header that merges into the window background, with a
   Windows-11 layer — Segoe UI, accent, rounded controls, native-style window buttons). Sub-menus
   are **overlay flyouts** (`adw::OverlaySplitView`, kept collapsed) that slide in over the **full
@@ -1050,8 +1050,8 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 
 ### Added
 - **Real installers with auto-update (0.1.0).** Windows: a **code-signed MSI** (`scripts/
-  build-msi.ps1`, WiX + Azure Trusted Signing) that installs to `Program Files\Nullgate`, registers
-  the `NullgateDaemon` service + a daily `NullgateUpdate` scheduled task, and adds shortcuts. Linux/macOS:
+  build-msi.ps1`, WiX + Azure Trusted Signing) that installs to `Program Files\Gvan`, registers
+  the `GvanDaemon` service + a daily `GvanUpdate` scheduled task, and adds shortcuts. Linux/macOS:
   a one-line installer (`curl … | sh`) — Linux installs a root systemd service + daily update
   timer; macOS installs an `/Applications` app + root LaunchDaemon + updater. The daemon's
   privilege (TUN/utun) is handled per-OS. All three keep themselves updated from the public repo.
@@ -1069,12 +1069,12 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   CLI `ipn-cli rename <name>`; the GUI exposes it inline (pencil).
 - **Header shows the network + state.** The title bar now displays the current network name and a
   "N device(s) · connected/disconnected" subtitle (or the offline/mismatch state).
-- **Ctrl+Q** quits Nullgate (disconnect + exit), same as the tray's "Quit Nullgate".
+- **Ctrl+Q** quits Gvan (disconnect + exit), same as the tray's "Quit Gvan".
 - **Friendlier first-run.** The empty screen now has **Create / Join buttons** right on it (no
   hunting for the + menu), and a **"Connecting…"** placeholder shows until the first status
   arrives.
-- **`--version`** on `nullgate`, `ipn-cli`, and `ipn-daemon`; **`--minimized`** (or
-  `NULLGATE_START_MINIMIZED`) launches the GUI straight to the tray, for launch-on-login.
+- **`--version`** on `gvan`, `ipn-cli`, and `ipn-daemon`; **`--minimized`** (or
+  `GVAN_START_MINIMIZED`) launches the GUI straight to the tray, for launch-on-login.
 - **Diagnostics view.** A collapsible "Diagnostics" section on the main screen shows this device's
   home relay, a direct-vs-relay connection summary, and TUN routing state. `NetworkStatus` gained
   `home_relay`.
@@ -1096,8 +1096,8 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
   warning; CLI `export-key`). Another member of the same network can import it ("Restore
   originator access…" / CLI `import-key`) to regain admin powers after device loss — a code for a
   different network is rejected. New `originator_key_e2e` smoke test.
-- **System tray** (Open Nullgate / Quit Nullgate) with minimize-to-tray: closing the window hides it to
-  the tray (keeps the connection) and notifies once; "Quit Nullgate" disconnects from the network
+- **System tray** (Open Gvan / Quit Gvan) with minimize-to-tray: closing the window hides it to
+  the tray (keeps the connection) and notifies once; "Quit Gvan" disconnects from the network
   locally, then exits. tray-icon on Windows/macOS, ksni on Linux; uses `img/trayicon.png`.
 - **Connect / Disconnect** (engine `set_online`) so quitting takes the device offline while
   keeping the saved network; reopening the app reconnects. Wired through IPC/daemon/CLI;

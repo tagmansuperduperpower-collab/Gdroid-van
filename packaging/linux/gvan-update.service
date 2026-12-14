@@ -1,0 +1,9 @@
+[Unit]
+Description=Gvan auto-update check
+Documentation=https://github.com/tagmansuperduperpower-collab/Gdroid-van
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gvanctl --update

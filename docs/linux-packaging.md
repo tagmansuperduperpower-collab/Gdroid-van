@@ -9,16 +9,16 @@ Every release carries four Linux assets. The tarball, `.deb` and `.rpm` come fro
 
 | Asset | For | Installed by | Updated by |
 |-------|-----|--------------|------------|
-| `nullgate-<ver>-linux-x86_64.tar.gz` | any systemd distro | `install.sh` / `nullgatectl --install` into `/usr/local` | its own daily timer (`nullgatectl --update`) |
-| `nullgate_<ver>-1_amd64.deb` | Debian 13+, Ubuntu 24.04+ | apt, from the repository or the file, into `/usr` | `apt upgrade` via apps.kznjk.com/deb |
-| `nullgate-<ver>-1.x86_64.rpm` | Fedora 40+, openSUSE Tumbleweed | dnf/zypper, from the repository or the file, into `/usr` | `dnf upgrade` / `zypper update` via apps.kznjk.com/rpm |
-| `nullgate-<ver>-1-x86_64.pkg.tar.zst` | Arch | pacman, from the `[kznjk]` repository | `pacman -Syu` via apps.kznjk.com/arch |
+| `gvan-<ver>-linux-x86_64.tar.gz` | any systemd distro | `install.sh` / `gvanctl --install` into `/usr/local` | its own daily timer (`gvanctl --update`) |
+| `gvan_<ver>-1_amd64.deb` | Debian 13+, Ubuntu 24.04+ | apt, from the repository or the file, into `/usr` | `apt upgrade` via apps.kznjk.com/deb |
+| `gvan-<ver>-1.x86_64.rpm` | Fedora 40+, openSUSE Tumbleweed | dnf/zypper, from the repository or the file, into `/usr` | `dnf upgrade` / `zypper update` via apps.kznjk.com/rpm |
+| `gvan-<ver>-1-x86_64.pkg.tar.zst` | Arch | pacman, from the `[kznjk]` repository | `pacman -Syu` via apps.kznjk.com/arch |
 
-Plus the **AUR package** `nullgate`, a source build from `packaging/arch/PKGBUILD`, which AUR
+Plus the **AUR package** `gvan`, a source build from `packaging/arch/PKGBUILD`, which AUR
 helpers update like any other.
 
-All of them contain the same three binaries (`nullgate`, `nullgate-daemon`, `nullgate-cli`),
-`nullgatectl`, the daemon's systemd **system** unit, the app-menu `.desktop`, the tray agent's
+All of them contain the same three binaries (`gvan`, `gvan-daemon`, `gvan-cli`),
+`gvanctl`, the daemon's systemd **system** unit, the app-menu `.desktop`, the tray agent's
 autostart entry, AppStream metainfo and hicolor icons. The GUI links **system GTK** (GTK 4.10+,
 libadwaita 1.4+), which the packages declare as dependencies and the tarball leaves to the user
 (`sudo apt install libgtk-4-1 libadwaita-1-0`). The daemon and CLI don't link GTK, so a headless
@@ -27,7 +27,7 @@ and CLI 2.34.
 
 The daemon needs `CAP_NET_ADMIN`/`CAP_NET_RAW` to create the TUN, so every form installs it as a
 **root systemd service**, mirroring the Windows LocalSystem service. The GUI runs as your normal
-user and talks to it over `/tmp/nullgate.sock`.
+user and talks to it over `/tmp/gvan.sock`.
 
 ## Build
 Prerequisites: `cargo`, `tar`, and the GTK dev packages
@@ -39,36 +39,36 @@ version and its sha256 in `build.yml`).
 scripts/package-linux.sh                 # cargo build --release, stage, tar
 scripts/package-linux.sh --skip-build    # re-stage existing target/release bins
 scripts/package-linux-native.sh          # .deb + .rpm from that staged tree
-# -> dist/nullgate-<ver>-linux-x86_64.tar.gz, dist/nullgate_<ver>-1_amd64.deb,
-#    dist/nullgate-<ver>-1.x86_64.rpm
+# -> dist/gvan-<ver>-linux-x86_64.tar.gz, dist/gvan_<ver>-1_amd64.deb,
+#    dist/gvan-<ver>-1.x86_64.rpm
 ```
 
-`package-linux.sh` stages `dist/nullgate-<ver>-linux-x86_64/`; `package-linux-native.sh` copies
+`package-linux.sh` stages `dist/gvan-<ver>-linux-x86_64/`; `package-linux-native.sh` copies
 that tree to `dist/native/tree` (nfpm expands no variables in content paths, so
 `packaging/linux/nfpm.yaml` reads a fixed path), rewrites the unit's `/usr/local/bin` to `/usr/bin`,
 and runs nfpm twice. The unit is otherwise byte-identical to the tarball's.
 
-## Tarball install (`nullgatectl`)
+## Tarball install (`gvanctl`)
 One-liner (downloads the latest release):
 ```sh
-curl -fsSL https://raw.githubusercontent.com/steeb-k/nullgate/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/tagmansuperduperpower-collab/Gdroid-van/main/install.sh | sh
 ```
-Or from the unpacked tarball: `./nullgatectl --install`. Either way `nullgatectl` uses `sudo` for the
+Or from the unpacked tarball: `./gvanctl --install`. Either way `gvanctl` uses `sudo` for the
 privileged steps and:
-- installs `nullgate`/`nullgate-daemon`/`nullgate-cli`/`nullgatectl` to `/usr/local/bin`,
-- installs `/etc/systemd/system/nullgate-daemon.service` and enables + starts it,
-- installs `nullgate-update.service` + `nullgate-update.timer` (daily auto-update) and enables the
+- installs `gvan`/`gvan-daemon`/`gvan-cli`/`gvanctl` to `/usr/local/bin`,
+- installs `/etc/systemd/system/gvan-daemon.service` and enables + starts it,
+- installs `gvan-update.service` + `gvan-update.timer` (daily auto-update) and enables the
   timer,
 - installs the app-menu entry, metainfo and hicolor icons under `/usr/share`, and the tray-agent
-  autostart entry (`nullgate --agent`, `NoDisplay`) in `/etc/xdg/autostart`,
+  autostart entry (`gvan --agent`, `NoDisplay`) in `/etc/xdg/autostart`,
 - launches the tray agent in the invoking user's session right away on install/upgrade
   (`launch_agent_for_user`, best-effort via the user's `systemd --user`), so the tray appears
   without waiting for the next login.
 
-Manage: `nullgatectl --status`, `nullgatectl --update [--check]`, `nullgatectl --uninstall [--purge]`.
+Manage: `gvanctl --status`, `gvanctl --update [--check]`, `gvanctl --uninstall [--purge]`.
 
-**Auto-update.** `nullgate-update.timer` (system, daily, randomized) runs `nullgatectl --update` as
-root: it compares `nullgate-daemon --version` to the latest tag of the public `steeb-k/nullgate`
+**Auto-update.** `gvan-update.timer` (system, daily, randomized) runs `gvanctl --update` as
+root: it compares `gvan-daemon --version` to the latest tag of the public `tagmansuperduperpower-collab/Gdroid-van`
 repo, downloads the new tarball, atomically swaps the binaries, reloads systemd, and restarts the
 daemon.
 
@@ -78,16 +78,16 @@ Two rules shape everything about them.
 **1. A native package and a tarball install never coexist.** The tarball's binaries in
 `/usr/local/bin` come first on `PATH`, its units in `/etc/systemd/system` shadow the packaged ones in
 `/usr/lib/systemd/system`, and its timer would keep overwriting them. So the `.deb` `preinst` and
-`.rpm` `%pre` **abort** when `/usr/local/bin/nullgate-daemon` exists and print
-`sudo nullgatectl --uninstall`. pacman can't abort from a scriptlet, so the AUR package warns in
+`.rpm` `%pre` **abort** when `/usr/local/bin/gvan-daemon` exists and print
+`sudo gvanctl --uninstall`. pacman can't abort from a scriptlet, so the AUR package warns in
 `pre_install` instead. Switching is lossless: both run the daemon as root with the same data
 directory, and `--uninstall` without `--purge` keeps it.
 
 **2. Native packages don't update themselves; the package manager does.** They ship no update
-timer. `nullgatectl` is still installed (for `--status` and `--update --check`), but it detects a
-package-managed install (`/usr/bin/nullgate-daemon` present, `/usr/local/bin/nullgate-daemon`
+timer. `gvanctl` is still installed (for `--status` and `--update --check`), but it detects a
+package-managed install (`/usr/bin/gvan-daemon` present, `/usr/local/bin/gvan-daemon`
 absent) and refuses `--install`, `--update` and `--uninstall`, naming the right package-manager
-command. `install.sh` inherits that, because on an existing install it just calls `nullgatectl`.
+command. `install.sh` inherits that, because on an existing install it just calls `gvanctl`.
 Updates come from the package repositories below.
 
 **Maintainer scripts** (`packaging/linux/scripts/*.sh`) are shared by both formats and tell them
@@ -96,16 +96,16 @@ apart by argument: dpkg passes words (`install`, `upgrade`, `configure <old-vers
 
 | When | What happens |
 |------|--------------|
-| fresh install | `daemon-reload`, `enable --now nullgate-daemon` |
+| fresh install | `daemon-reload`, `enable --now gvan-daemon` |
 | upgrade / reinstall | `daemon-reload`, `try-restart` — a daemon the user stopped or disabled stays that way; the tray agent sees the daemon's new version and relaunches itself |
 | removal | `disable --now`, kill running tray agents, `daemon-reload` |
-| `.deb` purge | also removes `/var/log/nullgate` |
+| `.deb` purge | also removes `/var/log/gvan` |
 
 Every `systemctl` call is skipped when `/run/systemd/system` is absent (containers, chroots). The
 autostart entry is a **config file** (dpkg conffile / rpm `%config(noreplace)` / pacman `backup`),
-so `apt remove` leaves it behind; its `TryExec=nullgate` makes a leftover entry inert. dpkg also
+so `apt remove` leaves it behind; its `TryExec=gvan` makes a leftover entry inert. dpkg also
 reports a reinstall after `apt remove` as an upgrade even though the removal disabled the service,
-so `postrm remove` leaves `/var/lib/nullgate/.package-removed` and `postinst` treats that as a fresh
+so `postrm remove` leaves `/var/lib/gvan/.package-removed` and `postinst` treats that as a fresh
 install. Icon caches and the desktop database are refreshed by the distributions' own triggers.
 
 Dependencies: the `.deb` names Debian/Ubuntu packages (`libc6 (>= 2.39)`, `libgtk-4-1 (>= 4.10)`,
@@ -123,9 +123,9 @@ The in-repo PKGBUILD carries `sha256sums=('SKIP')` and whatever `pkgver` it was 
 CI overrides both (see below). The AUR copy gets the real values from:
 
 ```sh
-git clone ssh://aur@aur.archlinux.org/nullgate.git ../nullgate-aur    # once
-scripts/aur-prepare.sh <version> ../nullgate-aur [pkgrel]             # after the release is published
-cd ../nullgate-aur && git diff && git commit -am "nullgate <version>" && git push
+git clone ssh://aur@aur.archlinux.org/gvan.git ../gvan-aur    # once
+scripts/aur-prepare.sh <version> ../gvan-aur [pkgrel]             # after the release is published
+cd ../gvan-aur && git diff && git commit -am "gvan <version>" && git push
 ```
 
 `aur-prepare.sh` sets `pkgver`/`pkgrel`, writes the tag archive's sha256, and regenerates
@@ -160,7 +160,7 @@ stay byte-identical to the copies the site serves (see that directory's README):
   opt-out because dpkg doesn't restore a removed conffile. A manual setup that wrote the same files
   is simply adopted.
 - **`.rpm`**: dnf and zypper read different directories, and only one exists on a given system, so
-  the package ships both definitions under `/usr/share/nullgate/repo/` and `postinstall` copies the
+  the package ships both definitions under `/usr/share/gvan/repo/` and `postinstall` copies the
   right one on a **first install only**, never over an existing `kznjk.repo`. Erasing takes it back
   unless it was edited. Every upgrade leaves it alone, so deleting it is also a lasting opt-out.
   `kznjk.repo` sets `skip_if_unavailable=True`, so an outage of the host never breaks dnf.
@@ -168,13 +168,13 @@ stay byte-identical to the copies the site serves (see that directory's README):
 
 ## CI checks
 The `linux` job in `build.yml` builds all three assets, then installs the `.deb` **on the runner**
-(a real systemd host: the daemon must come up enabled and active with no restarts, `nullgatectl
+(a real systemd host: the daemon must come up enabled and active with no restarts, `gvanctl
 --update` must refuse, and `apt remove` must stop it) and the `.rpm` in a **Fedora** container
 (dependencies resolve, `rpm -V` clean, scriptlets tolerate no systemd). Both also check that the
 repository definition was installed, and the rpm test that erasing takes it back. The `arch` job runs
 `scripts/ci/arch-pkgbuild.sh` in an `archlinux` container against a `git archive` of the tagged
 tree, which stands in for the not-yet-published tag archive: `makepkg`, `namcap`, `pacman -U`, the
-`nullgatectl` refusal, `pacman -R`. It uploads the built package, which becomes the release's
+`gvanctl` refusal, `pacman -R`. It uploads the built package, which becomes the release's
 `.pkg.tar.zst` asset. Both containers use rolling `latest` images on purpose, so a
 distribution change breaks the build before it breaks users.
 
@@ -182,4 +182,4 @@ distribution change breaks the build before it breaks users.
 - The GUI must **not** run as root (it loses your display); privilege lives in the daemon.
 - `.gitattributes` keeps the shell scripts, units, `PKGBUILD` and `.install` LF so they survive a
   Windows checkout.
-- Stale socket after an unclean stop: `sudo systemctl restart nullgate-daemon`.
+- Stale socket after an unclean stop: `sudo systemctl restart gvan-daemon`.

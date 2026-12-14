@@ -104,7 +104,7 @@ $ticket | Set-Content (Join-Path $script:SoakRoot 'ticket.txt')
 # network has no human and no middle.
 $watchOut = Join-Path $script:SoakRoot 'setup-watch.txt'
 Remove-Item $watchOut -Force -Confirm:$false -ErrorAction SilentlyContinue
-$watch = Start-Process -FilePath (Get-SoakBin 'nullgate-cli.exe') `
+$watch = Start-Process -FilePath (Get-SoakBin 'gvan-cli.exe') `
     -ArgumentList '--socket', $script:SoakSock, 'watch' `
     -RedirectStandardOutput $watchOut -PassThru -WindowStyle Hidden
 
@@ -144,7 +144,7 @@ try {
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 2
         if (-not $approved -and (Test-Path $watchOut)) {
-            $m = Select-String -Path $watchOut -Pattern 'approve:\s+nullgate-cli approve (\S+)' |
+            $m = Select-String -Path $watchOut -Pattern 'approve:\s+gvan-cli approve (\S+)' |
                 Select-Object -First 1
             if ($m) {
                 $nodeId = $m.Matches[0].Groups[1].Value

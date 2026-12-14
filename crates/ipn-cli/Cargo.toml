@@ -5,10 +5,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Headless CLI client for the Nullgate daemon (scripting + testing)."
+description = "Headless CLI client for the Gvan daemon (scripting + testing)."
 
 [[bin]]
-name = "nullgate-cli"
+name = "gvan-cli"
 path = "src/main.rs"
 
 [dependencies]

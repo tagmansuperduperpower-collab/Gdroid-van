@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Build the Nullgate macOS release tarball — a self-contained, signed
-# "Nullgate.app" (bundled GTK). macOS analog of package-linux.sh.
+# Build the Gvan macOS release tarball — a self-contained, signed
+# "Gvan.app" (bundled GTK). macOS analog of package-linux.sh.
 #
 # Signing: ad-hoc by default (a dev box). Set CODESIGN_IDENTITY to a
 # 'Developer ID Application: ...' identity present in a keychain and every
 # Mach-O is re-signed with it, with a secure timestamp and the hardened runtime
 # (the two things notarization checks beyond the signature). Set
-# NULLGATE_NOTARIZE=1 as well to notarize + staple the sealed bundle before it
+# GVAN_NOTARIZE=1 as well to notarize + staple the sealed bundle before it
 # is tarred (scripts/notarize-macos.sh; needs the NOTARY_* environment). CI does
 # both; see docs/ci-release.md.
 #
 #   scripts/package-macos.sh                cargo build --release, bundle, package
 #   scripts/package-macos.sh --skip-build   package the existing per-arch release bins
 #
-# Output: dist/nullgate-<version>-macos-<arch>.tar.gz
+# Output: dist/gvan-<version>-macos-<arch>.tar.gz
 #   arch = "universal" when the osx-64 conda env + the x86_64 Rust target are
 #   present (each Mach-O is lipo'd arm64+x86_64); otherwise "arm64".
 #
@@ -23,7 +23,7 @@
 # macOS 26 dev box carries minos 26 — unrunnable on any older Mac.) Create the
 # envs with scripts/setup-conda-macos.sh; see docs/macos-packaging.md.
 #
-# Install (via the bundled nullgatectl, which uses sudo) puts the .app in /Applications,
+# Install (via the bundled gvanctl, which uses sudo) puts the .app in /Applications,
 # the daemon as a ROOT LaunchDaemon (it needs root to create the utun interface),
 # a root daily auto-update LaunchDaemon, and a per-user tray GUI LaunchAgent.
 #
@@ -33,14 +33,14 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PKG_SRC="$ROOT/packaging/macos"
-APP_ID="io.github.steeb_k.Nullgate"
-APP_NAME="Nullgate.app"
-# conda-forge GTK envs (built vs the macOS 11 SDK). Override via NULLGATE_CONDA_ARM/_X86.
-ARM_ENV="${NULLGATE_CONDA_ARM:-$ROOT/.conda-gtk/arm64}"   # osx-arm64 env
-X86_ENV="${NULLGATE_CONDA_X86:-$ROOT/.conda-gtk/x86}"     # osx-64 env (universal only)
+APP_ID="io.github.sham.Gvan"
+APP_NAME="Gvan.app"
+# conda-forge GTK envs (built vs the macOS 11 SDK). Override via GVAN_CONDA_ARM/_X86.
+ARM_ENV="${GVAN_CONDA_ARM:-$ROOT/.conda-gtk/arm64}"   # osx-arm64 env
+X86_ENV="${GVAN_CONDA_X86:-$ROOT/.conda-gtk/x86}"     # osx-64 env (universal only)
 # Match the conda-forge floor so our own Rust binaries don't raise it.
 export MACOSX_DEPLOYMENT_TARGET=11.0
-# Reserve Mach-O header space so the bundler can rewrite nullgate's load commands
+# Reserve Mach-O header space so the bundler can rewrite gvan's load commands
 # to @executable_path/../lib/<name>. conda dylibs are referenced via short
 # @rpath/<name> install names, so the relocated paths are LONGER and won't fit a
 # stock binary's header (Homebrew's long absolute paths happened to shrink, hiding
@@ -54,7 +54,7 @@ SKIP_BUILD=0; [ "${1:-}" = "--skip-build" ] && SKIP_BUILD=1
 IDENTITY="${CODESIGN_IDENTITY:--}"
 if [ "$IDENTITY" = "-" ]; then
   SIGN_FLAGS="--timestamp=none"
-  [ "${NULLGATE_NOTARIZE:-0}" = 1 ] && { echo "package-macos: NULLGATE_NOTARIZE=1 needs CODESIGN_IDENTITY (an ad-hoc bundle cannot be notarized)" >&2; exit 1; }
+  [ "${GVAN_NOTARIZE:-0}" = 1 ] && { echo "package-macos: GVAN_NOTARIZE=1 needs CODESIGN_IDENTITY (an ad-hoc bundle cannot be notarized)" >&2; exit 1; }
 else
   SIGN_FLAGS="--timestamp --options runtime"
 fi
@@ -72,7 +72,7 @@ if ls "$X86_ENV"/lib/libgtk-4*.dylib >/dev/null 2>&1 \
   UNIVERSAL=1
 fi
 [ "$UNIVERSAL" = 1 ] && SLICE=universal || SLICE=arm64
-NAME="nullgate-$VERSION-macos-$SLICE"
+NAME="gvan-$VERSION-macos-$SLICE"
 echo "package-macos: building $NAME ($([ "$UNIVERSAL" = 1 ] && echo 'arm64 + x86_64 lipo' || echo 'arm64 only'))"
 
 ARM_TGT="aarch64-apple-darwin"
@@ -104,7 +104,7 @@ rm -rf "$STAGE"
 mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources" "$STAGE/LaunchDaemons" "$STAGE/LaunchAgents"
 
 # --- arm64 .app: binaries + bundled arm64 GTK closure (the base tree) ---
-for b in nullgate-daemon nullgate nullgate-cli; do
+for b in gvan-daemon gvan gvan-cli; do
   install -m 0755 "$ARM_BIN/$b" "$CONTENTS/MacOS/$b"
 done
 BUNDLE_PREFIX="$ARM_ENV" BUNDLE_BINDIR=MacOS "$ROOT/scripts/bundle-gtk-macos.sh" "$CONTENTS"
@@ -115,7 +115,7 @@ if [ "$UNIVERSAL" = 1 ]; then
   X86_STAGE="$(mktemp -d)/x86"
   X86_CONTENTS="$X86_STAGE/Contents"
   mkdir -p "$X86_CONTENTS/MacOS"
-  for b in nullgate-daemon nullgate nullgate-cli; do
+  for b in gvan-daemon gvan gvan-cli; do
     install -m 0755 "$X86_BIN/$b" "$X86_CONTENTS/MacOS/$b"
   done
   # SKIP_AUX: loaders.cache/schemas/fontconfig are arch-independent and already in
@@ -128,7 +128,7 @@ if [ "$UNIVERSAL" = 1 ]; then
     [ -f "$x86" ] || { echo "package-macos: WARNING x86_64 missing $rel (arm64-only in fat binary)"; return; }
     lipo -create "$arm" "$x86" -output "$arm.fat" && mv -f "$arm.fat" "$arm"
   }
-  for b in nullgate-daemon nullgate nullgate-cli; do lipo_merge "MacOS/$b"; done
+  for b in gvan-daemon gvan gvan-cli; do lipo_merge "MacOS/$b"; done
   for f in "$CONTENTS"/lib/*.dylib; do lipo_merge "lib/$(basename "$f")"; done
   for f in "$CONTENTS"/lib/gdk-pixbuf-2.0/2.10.0/loaders/*.so; do
     lipo_merge "lib/gdk-pixbuf-2.0/2.10.0/loaders/$(basename "$f")"
@@ -145,7 +145,7 @@ if [ "$UNIVERSAL" = 1 ]; then
   for f in "$CONTENTS"/lib/*.dylib "$CONTENTS"/lib/gdk-pixbuf-2.0/2.10.0/loaders/*.so; do
     codesign --force --sign - --timestamp=none "$f" >/dev/null 2>&1 || { echo "re-sign failed: $f" >&2; exit 1; }
   done
-  for b in nullgate nullgate-daemon nullgate-cli; do
+  for b in gvan gvan-daemon gvan-cli; do
     codesign --force --sign - --timestamp=none "$CONTENTS/MacOS/$b" >/dev/null 2>&1
   done
 fi
@@ -159,7 +159,7 @@ for f in "$CONTENTS"/lib/*.dylib "$CONTENTS"/lib/gdk-pixbuf-2.0/2.10.0/loaders/*
   [ -e "$f" ] || continue
   codesign --force $SIGN_FLAGS --sign "$IDENTITY" "$f" >/dev/null 2>&1 || { echo "package-macos: codesign failed: $f" >&2; exit 1; }
 done
-for b in nullgate-cli nullgate-daemon nullgate; do
+for b in gvan-cli gvan-daemon gvan; do
   codesign --force $SIGN_FLAGS --sign "$IDENTITY" "$CONTENTS/MacOS/$b" >/dev/null 2>&1 || { echo "package-macos: codesign failed: $b" >&2; exit 1; }
 done
 # Info.plist (CFBundleVersion from Cargo).
@@ -171,7 +171,7 @@ ICONSET="$(mktemp -d)/AppIcon.iconset"; mkdir -p "$ICONSET"
 for spec in 16x16:16 16x16@2x:32 32x32:32 32x32@2x:64 128x128:128 128x128@2x:256 \
             256x256:256 256x256@2x:512 512x512:512 512x512@2x:1024; do
   nm="${spec%%:*}"; sz="${spec##*:}"
-  cp "$ROOT/img/nullgate-icon-${sz}.png" "$ICONSET/icon_$nm.png"
+  cp "$ROOT/img/gvan-icon-${sz}.png" "$ICONSET/icon_$nm.png"
 done
 iconutil -c icns "$ICONSET" -o "$CONTENTS/Resources/AppIcon.icns"
 rm -rf "$(dirname "$ICONSET")"
@@ -182,15 +182,15 @@ codesign --force $SIGN_FLAGS --sign "$IDENTITY" "$APP" >/dev/null 2>&1 \
   || { echo "package-macos: bundle codesign failed" >&2; exit 1; }
 codesign --verify --deep --strict "$APP" || { echo "package-macos: the sealed bundle does not verify" >&2; exit 1; }
 echo "package-macos: TeamIdentifier -> $(codesign -dv --verbose=2 "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
-if [ "${NULLGATE_NOTARIZE:-0}" = 1 ]; then
+if [ "${GVAN_NOTARIZE:-0}" = 1 ]; then
   "$ROOT/scripts/notarize-macos.sh" "$APP"
 fi
 
 # Verify the arch(es) actually landed.
-echo "package-macos: nullgate arches -> $(lipo -archs "$CONTENTS/MacOS/nullgate" 2>/dev/null)"
+echo "package-macos: gvan arches -> $(lipo -archs "$CONTENTS/MacOS/gvan" 2>/dev/null)"
 
 # Tarball-root extras: bootstrap manager, docs, launchd templates.
-install -m 0755 "$PKG_SRC/nullgatectl"      "$STAGE/nullgatectl"
+install -m 0755 "$PKG_SRC/gvanctl"      "$STAGE/gvanctl"
 install -m 0644 "$PKG_SRC/INSTALL.txt" "$STAGE/INSTALL.txt"
 install -m 0644 "$ROOT/LICENSE"        "$STAGE/LICENSE"
 install -m 0644 "$PKG_SRC/$APP_ID.daemon.plist" "$STAGE/LaunchDaemons/$APP_ID.daemon.plist"

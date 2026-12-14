@@ -15,12 +15,12 @@
 # conda-forge option: https://github.com/conda-forge/miniforge — or a standalone
 # micromamba binary (put its dir on PATH and set MAMBA_ROOT_PREFIX).
 #
-# Envs are created at .conda-gtk/{arm64,x86} (override via NULLGATE_CONDA_ARM/_X86).
+# Envs are created at .conda-gtk/{arm64,x86} (override via GVAN_CONDA_ARM/_X86).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ARM_ENV="${NULLGATE_CONDA_ARM:-$ROOT/.conda-gtk/arm64}"
-X86_ENV="${NULLGATE_CONDA_X86:-$ROOT/.conda-gtk/x86}"
+ARM_ENV="${GVAN_CONDA_ARM:-$ROOT/.conda-gtk/arm64}"
+X86_ENV="${GVAN_CONDA_X86:-$ROOT/.conda-gtk/x86}"
 # librsvg → the SVG gdk-pixbuf loader; pkg-config → building the Rust slices.
 # zlib/freetype/expat → their .pc files: conda-forge ships these separately from
 # the runtime libs (libzlib/libfreetype/…) that gtk4 pulls, but gio/harfbuzz/

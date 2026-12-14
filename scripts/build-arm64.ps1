@@ -1,4 +1,4 @@
-# Cross-build the three Nullgate binaries for Windows on ARM, from an x86_64 host.
+# Cross-build the three Gvan binaries for Windows on ARM, from an x86_64 host.
 #
 # The ARM64 build is split across two ABIs, on purpose:
 #
@@ -88,6 +88,6 @@ try {
 }
 
 Write-Host "Done:" -ForegroundColor Green
-Write-Host "  target\aarch64-pc-windows-gnullvm\release\nullgate.exe" -ForegroundColor Green
-Write-Host "  target\aarch64-pc-windows-msvc\release\nullgate-daemon.exe" -ForegroundColor Green
-Write-Host "  target\aarch64-pc-windows-msvc\release\nullgate-cli.exe" -ForegroundColor Green
+Write-Host "  target\aarch64-pc-windows-gnullvm\release\gvan.exe" -ForegroundColor Green
+Write-Host "  target\aarch64-pc-windows-msvc\release\gvan-daemon.exe" -ForegroundColor Green
+Write-Host "  target\aarch64-pc-windows-msvc\release\gvan-cli.exe" -ForegroundColor Green

@@ -78,7 +78,7 @@ jobs:
       - name: Check the asset names
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          for f in "nullgate-$version-linux-x86_64.tar.gz" "nullgate_$version-1_amd64.deb" "nullgate-$version-1.x86_64.rpm"; do
+          for f in "gvan-$version-linux-x86_64.tar.gz" "gvan_$version-1_amd64.deb" "gvan-$version-1.x86_64.rpm"; do
             test -f "dist/$f" || { echo "::error::no dist/$f"; ls -la dist; exit 1; }
           done
       - name: Smoke-test the .deb under systemd
@@ -87,44 +87,44 @@ jobs:
         # stopping and disabling it again.
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          sudo apt-get install -y "./dist/nullgate_$version-1_amd64.deb"
-          for _ in $(seq 1 15); do systemctl is-active --quiet nullgate-daemon && break; sleep 1; done
+          sudo apt-get install -y "./dist/gvan_$version-1_amd64.deb"
+          for _ in $(seq 1 15); do systemctl is-active --quiet gvan-daemon && break; sleep 1; done
           sleep 5
-          systemctl is-enabled nullgate-daemon
-          systemctl is-active nullgate-daemon || { sudo journalctl -u nullgate-daemon --no-pager | tail -50; exit 1; }
-          [ "$(systemctl show -p NRestarts --value nullgate-daemon)" = 0 ] || { sudo journalctl -u nullgate-daemon --no-pager | tail -50; exit 1; }
-          [ "$(nullgate-daemon --version)" = "nullgate-daemon $version" ]
-          grep -qx 'ExecStart=/usr/bin/nullgate-daemon run' /usr/lib/systemd/system/nullgate-daemon.service
-          if nullgatectl --update; then echo "::error::nullgatectl managed a package install"; exit 1; fi
+          systemctl is-enabled gvan-daemon
+          systemctl is-active gvan-daemon || { sudo journalctl -u gvan-daemon --no-pager | tail -50; exit 1; }
+          [ "$(systemctl show -p NRestarts --value gvan-daemon)" = 0 ] || { sudo journalctl -u gvan-daemon --no-pager | tail -50; exit 1; }
+          [ "$(gvan-daemon --version)" = "gvan-daemon $version" ]
+          grep -qx 'ExecStart=/usr/bin/gvan-daemon run' /usr/lib/systemd/system/gvan-daemon.service
+          if gvanctl --update; then echo "::error::gvanctl managed a package install"; exit 1; fi
           # The package configures the apps.kznjk.com repository (conffiles).
           grep -qx 'URIs: https://apps.kznjk.com/deb' /etc/apt/sources.list.d/kznjk.sources
           test -s /etc/apt/keyrings/kznjk-packages.asc
-          sudo apt-get remove -y nullgate
-          if systemctl is-active --quiet nullgate-daemon; then echo "::error::daemon still running after removal"; exit 1; fi
-          test ! -e /usr/bin/nullgate-daemon
+          sudo apt-get remove -y gvan
+          if systemctl is-active --quiet gvan-daemon; then echo "::error::daemon still running after removal"; exit 1; fi
+          test ! -e /usr/bin/gvan-daemon
       - name: Smoke-test the .rpm on Fedora
         # No systemd in the container: this proves the dependencies resolve on a
         # current Fedora and that every scriptlet tolerates a host without it.
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           docker run --rm -e V="$version" -v "$PWD/dist:/dist:ro" registry.fedoraproject.org/fedora:latest bash -euxc '
-            dnf install -y "/dist/nullgate-$V-1.x86_64.rpm"
-            rpm -V nullgate
-            [ "$(nullgate-daemon --version)" = "nullgate-daemon $V" ]
-            ldd /usr/bin/nullgate /usr/bin/nullgate-daemon | { ! grep "not found"; }
-            if nullgatectl --update; then exit 1; fi
-            [ "$(cat /usr/share/nullgate/repo/kznjk.repo)" = "$(cat /etc/yum.repos.d/kznjk.repo)" ]
+            dnf install -y "/dist/gvan-$V-1.x86_64.rpm"
+            rpm -V gvan
+            [ "$(gvan-daemon --version)" = "gvan-daemon $V" ]
+            ldd /usr/bin/gvan /usr/bin/gvan-daemon | { ! grep "not found"; }
+            if gvanctl --update; then exit 1; fi
+            [ "$(cat /usr/share/gvan/repo/kznjk.repo)" = "$(cat /etc/yum.repos.d/kznjk.repo)" ]
             # rpm -e, not dnf remove: dnf would first refresh the repo just added.
-            rpm -e nullgate
-            test ! -e /usr/bin/nullgate-daemon
+            rpm -e gvan
+            test ! -e /usr/bin/gvan-daemon
             test ! -e /etc/yum.repos.d/kznjk.repo'
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: linux
           path: |
-            dist/nullgate-*-linux-x86_64.tar.gz
-            dist/nullgate_*_amd64.deb
-            dist/nullgate-*.x86_64.rpm
+            dist/gvan-*-linux-x86_64.tar.gz
+            dist/gvan_*_amd64.deb
+            dist/gvan-*.x86_64.rpm
           if-no-files-found: error
 
   arch:
@@ -144,18 +144,18 @@ jobs:
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           mkdir -p dist/arch
-          git archive --prefix="nullgate-$version/" -o "dist/arch/nullgate-$version.tar.gz" HEAD
+          git archive --prefix="gvan-$version/" -o "dist/arch/gvan-$version.tar.gz" HEAD
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: makepkg, install and remove in archlinux
         run: |
           mkdir -p dist/arch-out
           docker run --rm -v "$PWD:/src:ro" -v "$PWD/dist/arch-out:/out" archlinux:latest \
-            bash /src/scripts/ci/arch-pkgbuild.sh "/src/dist/arch/nullgate-$VERSION.tar.gz"
-          test -f "dist/arch-out/nullgate-$VERSION-1-x86_64.pkg.tar.zst"
+            bash /src/scripts/ci/arch-pkgbuild.sh "/src/dist/arch/gvan-$VERSION.tar.gz"
+          test -f "dist/arch-out/gvan-$VERSION-1-x86_64.pkg.tar.zst"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: arch
-          path: dist/arch-out/nullgate-*-1-x86_64.pkg.tar.zst
+          path: dist/arch-out/gvan-*-1-x86_64.pkg.tar.zst
           if-no-files-found: error
 
   android:
@@ -218,9 +218,9 @@ jobs:
             echo "::warning::No release keystore; this APK is unsigned and cannot be installed over a release."
             exit 0
           fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/nullgate-release.jks
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/gvan-release.jks
           {
-            echo "storeFile=nullgate-release.jks"
+            echo "storeFile=gvan-release.jks"
             echo "storePassword=$KEYSTORE_PASSWORD"
             echo "keyAlias=$KEY_ALIAS"
             echo "keyPassword=${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
@@ -238,11 +238,11 @@ jobs:
           ls -la android/app/build/outputs/apk/release
           apk="$(find android/app/build/outputs/apk/release -maxdepth 1 -type f -name 'app-arm64-v8a-release*.apk' | head -1)"
           test -n "$apk" || { echo "::error::arm64 release APK was not produced"; exit 1; }
-          cp "$apk" "dist/nullgate-$version-android.apk"
+          cp "$apk" "dist/gvan-$version-android.apk"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: android
-          path: dist/nullgate-*-android.apk
+          path: dist/gvan-*-android.apk
           if-no-files-found: error
 
   macos:
@@ -305,9 +305,9 @@ jobs:
       - name: Build, sign, notarize and package
         env:
           # package-macos.sh signs with CODESIGN_IDENTITY (set by the keychain
-          # step) and, with NULLGATE_NOTARIZE=1, notarizes + staples before
+          # step) and, with GVAN_NOTARIZE=1, notarizes + staples before
           # tarring. Either notary credential form works.
-          NULLGATE_NOTARIZE: ${{ env.SIGN_MACOS == 'true' && '1' || '0' }}
+          GVAN_NOTARIZE: ${{ env.SIGN_MACOS == 'true' && '1' || '0' }}
           NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
           NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
@@ -319,10 +319,10 @@ jobs:
       - name: Check the asset, the slices and the floor
         run: |
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-          tarball="dist/nullgate-$version-macos-universal.tar.gz"
+          tarball="dist/gvan-$version-macos-universal.tar.gz"
           test -f "$tarball" || { echo "::error::no $tarball — the x86 conda env or the x86_64 target was missing, so the build was arm64-only"; ls -la dist; exit 1; }
-          app="dist/nullgate-$version-macos-universal/Nullgate.app"
-          lipo -archs "$app/Contents/MacOS/nullgate" | grep -q x86_64 || { echo "::error::nullgate is not universal"; exit 1; }
+          app="dist/gvan-$version-macos-universal/Gvan.app"
+          lipo -archs "$app/Contents/MacOS/gvan" | grep -q x86_64 || { echo "::error::gvan is not universal"; exit 1; }
           # conda-forge's dylibs carry minos 11.0; a higher number means something
           # Homebrew-built crept in (see docs/macos-packaging.md).
           otool -l "$app"/Contents/lib/libgtk-4.*.dylib | grep -A3 LC_BUILD_VERSION | grep minos || true
@@ -335,7 +335,7 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: macos
-          path: dist/nullgate-*-macos-universal.tar.gz
+          path: dist/gvan-*-macos-universal.tar.gz
           if-no-files-found: error
 
   windows:
@@ -344,7 +344,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 120
     # Not a gate, a subject: the Azure federated credential trusts
-    # `repo:steeb-k/nullgate:environment:release`, and a subject cannot carry a
+    # `repo:tagmansuperduperpower-collab/Gdroid-van:environment:release`, and a subject cannot carry a
     # wildcard while tag names vary. Adding a required reviewer to the
     # environment is what would make a release wait for approval.
     environment: release
@@ -510,13 +510,13 @@ jobs:
       - name: Verify the bundles and the signatures
         shell: pwsh
         run: |
-          pwsh -File scripts\verify-bundle.ps1 -Dist dist\nullgate-windows-x86_64 -Arch x86_64
+          pwsh -File scripts\verify-bundle.ps1 -Dist dist\gvan-windows-x86_64 -Arch x86_64
           if ($LASTEXITCODE -ne 0) { throw "x86_64 bundle verification failed" }
-          pwsh -File scripts\verify-bundle.ps1 -Dist dist\nullgate-windows-arm64 -Arch arm64
+          pwsh -File scripts\verify-bundle.ps1 -Dist dist\gvan-windows-arm64 -Arch arm64
           if ($LASTEXITCODE -ne 0) { throw "arm64 bundle verification failed" }
           $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           foreach ($arch in "x86_64", "arm64") {
-            $msi = "target\wix\nullgate-$version-windows-$arch.msi"
+            $msi = "target\wix\gvan-$version-windows-$arch.msi"
             if (-not (Test-Path $msi)) { throw "missing $msi" }
             $sig = Get-AuthenticodeSignature $msi
             Write-Host "$msi -> $($sig.Status) $($sig.SignerCertificate.Subject)"
@@ -526,5 +526,5 @@ jobs:
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: windows
-          path: target/wix/nullgate-*-windows-*.msi
+          path: target/wix/gvan-*-windows-*.msi
           if-no-files-found: error

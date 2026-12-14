@@ -152,7 +152,7 @@ impl Ticket {
         let s = s.trim();
         let body = s
             .strip_prefix(TICKET_PREFIX)
-            .context("not a Nullgate ticket (missing ng1 prefix)")?;
+            .context("not a Gvan ticket (missing ng1 prefix)")?;
         let bytes = data_encoding::BASE32_NOPAD
             .decode(body.to_uppercase().as_bytes())
             .context("ticket is not valid base32")?;
@@ -188,7 +188,7 @@ pub fn decode_recovery_key(s: &str) -> Result<[u8; 32]> {
     let body = s
         .trim()
         .strip_prefix(RECOVERY_PREFIX)
-        .context("not a Nullgate recovery code (missing ngkey1 prefix)")?;
+        .context("not a Gvan recovery code (missing ngkey1 prefix)")?;
     let bytes = data_encoding::BASE32_NOPAD
         .decode(body.to_uppercase().as_bytes())
         .context("recovery code is not valid base32")?;

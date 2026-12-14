@@ -196,10 +196,10 @@ impl Default for Actions {
     }
 }
 
-/// `~/.config/Nullgate/actions.json` (and the platform equivalents) — the same
+/// `~/.config/Gvan/actions.json` (and the platform equivalents) — the same
 /// per-user config dir the window size already lives in.
 pub fn path() -> Option<PathBuf> {
-    directories::ProjectDirs::from("io.github", "steeb_k", "Nullgate")
+    directories::ProjectDirs::from("io.github", "sham", "Gvan")
         .map(|d| d.config_dir().join("actions.json"))
 }
 
@@ -331,7 +331,7 @@ pub fn run(action: &DeviceAction, m: &MemberView) -> Result<()> {
     // Catch the common case early with a sentence the user can act on, rather than
     // spawning `mstsc /v:` and letting it fail with its own dialog.
     if action.command.contains("{ip}") && m.virtual_ip.is_none() {
-        bail!("{} has no Nullgate IP yet.", display_name(m));
+        bail!("{} has no Gvan IP yet.", display_name(m));
     }
 
     let program = expand(program, m);
@@ -475,7 +475,7 @@ fn spawn_in_terminal(program: &str, args: &[String]) -> Result<()> {
     // Unique per launch: two clicks in the same second must not race on one file.
     static SEQ: AtomicU32 = AtomicU32::new(0);
     let path = std::env::temp_dir().join(format!(
-        "nullgate-action-{}-{}.command",
+        "gvan-action-{}-{}.command",
         std::process::id(),
         SEQ.fetch_add(1, Ordering::Relaxed)
     ));
@@ -560,7 +560,7 @@ mod tests {
             terminal: false,
         };
         let err = run(&a, &m).unwrap_err().to_string();
-        assert!(err.contains("no Nullgate IP"), "{err}");
+        assert!(err.contains("no Gvan IP"), "{err}");
     }
 
     /// A fresh file must be stamped with the real format version, not a zero that no

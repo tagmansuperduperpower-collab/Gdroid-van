@@ -1,10 +1,10 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: Nullgate
-Upstream-Contact: steeb-k <skaznak@protonmail.com>
-Source: https://github.com/steeb-k/nullgate
+Upstream-Name: Gvan
+Upstream-Contact: Sham <skaznak@protonmail.com>
+Source: https://github.com/tagmansuperduperpower-collab/Gdroid-van
 
 Files: *
-Copyright: 2026 steeb-k and contributors
+Copyright: 2026 Sham and contributors
 License: GPL-3.0-or-later
  This program is free software: you can redistribute it and/or modify it under
  the terms of the GNU General Public License as published by the Free Software

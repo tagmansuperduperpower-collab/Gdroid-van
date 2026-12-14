@@ -3198,7 +3198,7 @@ dependencies = [
 [[package]]
 name = "iroh"
 version = "1.0.0"
-source = "git+https://github.com/steeb-k/iroh?rev=8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94#8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94"
+source = "git+https://github.com/Sham/iroh?rev=8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94#8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94"
 dependencies = [
  "axum",
  "backon",
@@ -3249,7 +3249,7 @@ dependencies = [
 [[package]]
 name = "iroh-base"
 version = "1.0.0"
-source = "git+https://github.com/steeb-k/iroh?rev=8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94#8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94"
+source = "git+https://github.com/Sham/iroh?rev=8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94#8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94"
 dependencies = [
  "curve25519-dalek 5.0.0-rc.0",
  "data-encoding",
@@ -3308,7 +3308,7 @@ dependencies = [
 [[package]]
 name = "iroh-dns"
 version = "1.0.0"
-source = "git+https://github.com/steeb-k/iroh?rev=8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94#8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94"
+source = "git+https://github.com/Sham/iroh?rev=8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94#8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94"
 dependencies = [
  "arc-swap",
  "cfg_aliases",
@@ -3466,7 +3466,7 @@ dependencies = [
 [[package]]
 name = "iroh-relay"
 version = "1.0.0"
-source = "git+https://github.com/steeb-k/iroh?rev=8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94#8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94"
+source = "git+https://github.com/Sham/iroh?rev=8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94#8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94"
 dependencies = [
  "blake3",
  "bytes",

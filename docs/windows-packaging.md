@@ -4,12 +4,12 @@ How the Windows installer is built, signed, and how it auto-updates. All builds 
 **local** (no CI). Run from an elevated-capable shell on Windows.
 
 ## What ships
-Two **code-signed MSIs** — `nullgate-<version>-windows-x86_64.msi` and
-`nullgate-<version>-windows-arm64.msi` — each of which:
+Two **code-signed MSIs** — `gvan-<version>-windows-x86_64.msi` and
+`gvan-<version>-windows-arm64.msi` — each of which:
 - installs the self-contained app (the three exes + the full GTK runtime + `wintun.dll`)
-  into `C:\Program Files\Nullgate`,
-- registers and starts the **LocalSystem `NullgateDaemon`** service (the daemon owns the TUN),
-- registers the **`NullgateUpdate`** daily scheduled task (auto-update, runs as SYSTEM),
+  into `C:\Program Files\Gvan`,
+- registers and starts the **LocalSystem `GvanDaemon`** service (the daemon owns the TUN),
+- registers the **`GvanUpdate`** daily scheduled task (auto-update, runs as SYSTEM),
 - adds Start-menu + Desktop shortcuts, and offers "Launch" on finish.
 
 Both are built **on an x86_64 host** — the ARM64 one is fully cross-compiled (see below).
@@ -17,7 +17,7 @@ They share an `UpgradeCode`, so installing the ARM64 MSI on a Windows-on-ARM mac
 is running the emulated x86_64 build replaces it in a normal major upgrade.
 
 There is no portable zip in a release — the MSI is the Windows artifact. (The bundle step
-still produces `dist\nullgate-windows-<arch>.zip` as a byproduct, handy for local testing.)
+still produces `dist\gvan-windows-<arch>.zip` as a byproduct, handy for local testing.)
 
 ### Why ARM64 needs a native build at all
 Windows on ARM runs x86_64 user-mode code under emulation, so the x86_64 MSI installs and the
@@ -40,15 +40,15 @@ ARM64 build exists, and it is why the updater must never fall back across archit
 
 ## Build
 ```powershell
-# The NullgateDaemon service can keep running — see Gotchas.
+# The GvanDaemon service can keep running — see Gotchas.
 az login                                             # authenticate the signing session
-pwsh -File scripts\build-msi.ps1                     # -> nullgate-<ver>-windows-x86_64.msi
-pwsh -File scripts\build-msi.ps1 -Arch arm64         # -> nullgate-<ver>-windows-arm64.msi
-signtool verify /pa target\wix\nullgate-<ver>-windows-x86_64.msi   # optional check
+pwsh -File scripts\build-msi.ps1                     # -> gvan-<ver>-windows-x86_64.msi
+pwsh -File scripts\build-msi.ps1 -Arch arm64         # -> gvan-<ver>-windows-arm64.msi
+signtool verify /pa target\wix\gvan-<ver>-windows-x86_64.msi   # optional check
 ```
 `build-msi.ps1` runs: release build → **sign the exes** → GTK bundle
 (`bundle-gtk-windows.ps1`, which also copies the updater into `bin\`) → `wix build`
-(`wix\nullgate.wxs`) → **sign the MSI**. Version is read from `Cargo.toml`. `-SkipBuild` packages
+(`wix\gvan.wxs`) → **sign the MSI**. Version is read from `Cargo.toml`. `-SkipBuild` packages
 the already-built binaries; `-Version <x>` overrides the version.
 
 One `.wxs` builds both architectures. The only thing in it that isn't architecture-neutral is
@@ -100,7 +100,7 @@ at the end of every bundle, for both architectures.
 token into an Azure CLI session (a federated credential on the app registration, no client secret
 on GitHub) and `scripts/artifact-signing-metadata.ci.json` — committed, it names only the account
 and profile — is passed via `ARTIFACT_SIGNING_METADATA`. See [ci-release.md](ci-release.md). The
-updater (`nullgate-update.ps1`) refuses any MSI whose Authenticode status is not `Valid`, so an
+updater (`gvan-update.ps1`) refuses any MSI whose Authenticode status is not `Valid`, so an
 unsigned build can never auto-install. Locally:
 
 Signing is **on by default** and driven by a git-ignored metadata file at the repo root,
@@ -129,12 +129,12 @@ Signing tool locations; override `ARTIFACT_SIGNING_DLIB`), and timestamps via
 session (`AzureCliCredential`) so it doesn't stall on IMDS.
 
 ## Auto-update
-`packaging\windows\nullgate-update.ps1` is installed to `C:\Program Files\Nullgate\bin` and registered
-as the SYSTEM scheduled task **`NullgateUpdate`** (daily ~3am ±2h, plus 5 min after boot). It compares
-`nullgate-daemon.exe --version` to the latest release tag of the public
-`steeb-k/nullgate` repo and, if newer, downloads the MSI and applies it silently
+`packaging\windows\gvan-update.ps1` is installed to `C:\Program Files\Gvan\bin` and registered
+as the SYSTEM scheduled task **`GvanUpdate`** (daily ~3am ±2h, plus 5 min after boot). It compares
+`gvan-daemon.exe --version` to the latest release tag of the public
+`tagmansuperduperpower-collab/Gdroid-van` repo and, if newer, downloads the MSI and applies it silently
 (`msiexec /i … /qn`). The MSI's `MajorUpgrade` stops the service, swaps files, and restarts it.
-Logs: `%ProgramData%\nullgate\update.log`.
+Logs: `%ProgramData%\gvan\update.log`.
 
 **Which MSI it picks.** The asset is chosen from the **OS** architecture
 (`RuntimeInformation.OSArchitecture`, which reports the real OS even from an emulated process —
@@ -147,22 +147,22 @@ silently cannot work.
 
 **Restarting the tray agent.** The task runs as SYSTEM (session 0), but the tray agent runs in the
 logged-in user's interactive session — the MSI's Restart Manager can close it but can't relaunch
-it across that boundary. So the updater **closes any running `nullgate.exe` before the MSI** (the
-tray agent and/or an open GUI window — both are `nullgate.exe` — so it replaces in place, no pending
+it across that boundary. So the updater **closes any running `gvan.exe` before the MSI** (the
+tray agent and/or an open GUI window — both are `gvan.exe` — so it replaces in place, no pending
 reboot) and **relaunches the tray agent (`--agent`) in the user's session afterward** via a one-shot
-Interactive scheduled task (`NullgateGuiRelaunch`, non-elevated); the user reopens the GUI window on
+Interactive scheduled task (`GvanGuiRelaunch`, non-elevated); the user reopens the GUI window on
 demand. On Linux/macOS the agent (and any open GUI) self-relaunch on the daemon's version change
 instead (`ipn-gui` `relaunch_agent` / `restart_self`), where updater and agent share the session.
 
 ## Gotchas
-- **The `NullgateDaemon` service does not need to be stopped for a release build.** The installed
+- **The `GvanDaemon` service does not need to be stopped for a release build.** The installed
   service runs the exe from `Program Files`, so it never holds a lock on `target\release\
-  nullgate-daemon.exe`. (Only a daemon you launched *from the build tree* — `cargo run -p
+  gvan-daemon.exe`. (Only a daemon you launched *from the build tree* — `cargo run -p
   ipn-daemon` — would, and that one you'd stop anyway.)
 - The MSI is **x64** (`-arch x64`) / **arm64** (`-arch arm64`) so it installs under `Program Files`,
   not `Program Files (x86)`. `ProgramFiles64Folder` and `System64Folder` both resolve to the
   *native* directories on ARM64, which is what the native service wants.
-- The `UpgradeCode` in `wix\nullgate.wxs` is fixed **and shared by both architectures**; never
+- The `UpgradeCode` in `wix\gvan.wxs` is fixed **and shared by both architectures**; never
   change it or upgrades break. Sharing it is what makes an emulated-x64 → native-ARM64 migration a
   plain major upgrade rather than two products installed side by side.
 - **`winresource` emits an x64 resource object when cross-compiling to ARM64.** It deliberately

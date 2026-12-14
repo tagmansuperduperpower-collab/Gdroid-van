@@ -1390,7 +1390,7 @@ impl Engine {
     }
 
     /// Connect to / disconnect from the network without forgetting it. Used by the
-    /// GUI: "Quit Nullgate" disconnects (the device goes offline from the pool) but
+    /// GUI: "Quit Gvan" disconnects (the device goes offline from the pool) but
     /// keeps the config; reopening the app reconnects. Idempotent.
     pub async fn set_online(&self, online: bool) -> Result<()> {
         let inner = &self.inner;
@@ -2914,7 +2914,7 @@ fn expire_dial_backoff(backoff: &StdMutex<HashMap<Id, BackoffEntry>>) {
 /// Emit the periodic `net-stats` line: one greppable INFO line a minute with the
 /// interval's iroh byte/report deltas plus this engine's own transmit decisions.
 /// This is the instrumentation the Android soak harness asserts against (logcat
-/// tag `nullgate`) and the first thing to read when "where is the data going"
+/// tag `gvan`) and the first thing to read when "where is the data going"
 /// comes up. It runs even with no network configured — a bound-but-idle endpoint
 /// still probes (net-report, relay keepalive), and that burn must be visible.
 /// The first line after boot shows totals-since-boot; every later line, deltas.
@@ -3489,7 +3489,7 @@ fn resolve_duplicate(
 /// establishes the interface and calls [`Engine::attach_tun_fd`] with the fd.
 async fn enable_tun(inner: &Arc<Inner>, ip: Ipv4Addr) {
     // Escape hatch for tests/CI (and headless runs where a TUN is undesirable).
-    if std::env::var_os("NULLGATE_DISABLE_TUN").is_some() {
+    if std::env::var_os("GVAN_DISABLE_TUN").is_some() {
         return;
     }
     if inner.tun_attempted.swap(true, Ordering::SeqCst) {
@@ -3876,7 +3876,7 @@ fn current_hostname() -> String {
     hostname::get()
         .ok()
         .and_then(|h| h.into_string().ok())
-        .unwrap_or_else(|| "nullgate-device".into())
+        .unwrap_or_else(|| "gvan-device".into())
 }
 
 /// The first usable host address (`.2`) in a /24 subnet.

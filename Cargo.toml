@@ -114,7 +114,7 @@ debug = false
 # On an iroh bump: rebase the fork branch onto the new tag, or drop this table
 # once #4390 is closed upstream.
 [patch.crates-io]
-iroh = { git = "https://github.com/steeb-k/iroh", rev = "8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94" }
-iroh-base = { git = "https://github.com/steeb-k/iroh", rev = "8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94" }
-iroh-relay = { git = "https://github.com/steeb-k/iroh", rev = "8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94" }
-iroh-dns = { git = "https://github.com/steeb-k/iroh", rev = "8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94" }
+iroh = { git = "https://github.com/Sham/iroh", rev = "8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94" }
+iroh-base = { git = "https://github.com/Sham/iroh", rev = "8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94" }
+iroh-relay = { git = "https://github.com/Sham/iroh", rev = "8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94" }
+iroh-dns = { git = "https://github.com/Sham/iroh", rev = "8b7e3f67b9f9ba986b9e3afe52a3d0f3bdacca94" }

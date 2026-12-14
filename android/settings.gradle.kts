@@ -29,7 +29,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Nullgate"
+rootProject.name = "Gvan"
 include(":app")
 
 /**

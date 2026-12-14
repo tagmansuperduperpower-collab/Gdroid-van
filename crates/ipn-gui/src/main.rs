@@ -1,7 +1,7 @@
 // Release Windows builds are a GUI-subsystem binary so launching the app doesn't
 // pop a console window. Debug keeps the console for dev logging.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-//! Nullgate desktop GUI (GTK4 + libadwaita) — an **unprivileged IPC
+//! Gvan desktop GUI (GTK4 + libadwaita) — an **unprivileged IPC
 //! client** to `ipn-daemon`. The daemon owns the iroh node + TUN (the only thing
 //! needing elevation); this process just renders state and sends commands, so it
 //! never needs admin/root.
@@ -10,7 +10,7 @@
 //! pushed events arrive on the GTK main thread via an `async-channel` consumed by
 //! `glib::spawn_future_local`. GTK objects are only touched on the main thread.
 //!
-//! Layout (SEED-style): a static "Nullgate" titlebar; a main page with a control group
+//! Layout (SEED-style): a static "Gvan" titlebar; a main page with a control group
 //! (Administration, Show join ticket, Diagnostics) and a Members list at the
 //! bottom (this device included). Each control row, and each member, opens a
 //! slide-in **flyout** — an `adw::OverlaySplitView` sidebar that overlays the
@@ -38,7 +38,7 @@ mod tray;
 
 use actions::{ActionColor, Actions, DeviceAction};
 
-pub(crate) const APP_ID: &str = "io.github.steeb_k.Nullgate";
+pub(crate) const APP_ID: &str = "io.github.sham.Gvan";
 
 /// Single-instance support for macOS, where GApplication's own machinery is inert.
 ///
@@ -64,13 +64,13 @@ pub(crate) mod macos_single_instance {
 
     /// Paths are per-uid: each user's Aqua session runs its own agent and GUI.
     fn gui_lock_path() -> String {
-        format!("/tmp/nullgate-gui-{}.lock", uid())
+        format!("/tmp/gvan-gui-{}.lock", uid())
     }
     fn gui_sock_path() -> String {
-        format!("/tmp/nullgate-gui-{}.sock", uid())
+        format!("/tmp/gvan-gui-{}.sock", uid())
     }
     pub(crate) fn agent_lock_path() -> String {
-        format!("/tmp/nullgate-agent-{}.lock", uid())
+        format!("/tmp/gvan-agent-{}.lock", uid())
     }
 
     /// Take an exclusive, non-blocking `flock`. `Ok(None)` means another process holds
@@ -145,9 +145,9 @@ pub(crate) mod windows_single_instance {
         INFINITE,
     };
 
-    const AGENT_MUTEX: &str = "Local\\io.github.steeb_k.Nullgate.Agent.SingleInstance";
-    const GUI_MUTEX: &str = "Local\\io.github.steeb_k.Nullgate.Gui.SingleInstance";
-    const GUI_PRESENT_EVENT: &str = "Local\\io.github.steeb_k.Nullgate.Gui.Present";
+    const AGENT_MUTEX: &str = "Local\\io.github.sham.Gvan.Agent.SingleInstance";
+    const GUI_MUTEX: &str = "Local\\io.github.sham.Gvan.Gui.SingleInstance";
+    const GUI_PRESENT_EVENT: &str = "Local\\io.github.sham.Gvan.Gui.Present";
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -276,7 +276,7 @@ pub(crate) mod windows_single_instance {
         #[test]
         fn claim_is_exclusive_and_released_on_drop() {
             // Unique per test process so parallel test runs can't collide.
-            let name = format!("Local\\NullgateTestClaim{}", std::process::id());
+            let name = format!("Local\\GvanTestClaim{}", std::process::id());
             let first = try_claim(&name).expect("create mutex").expect("first claim wins");
             assert!(try_claim(&name).expect("create mutex").is_none(), "second claim must lose");
             drop(first);
@@ -463,7 +463,7 @@ impl Net {
 /// Why the daemon event stream ended. It exists so the reconnect loop can tell a
 /// dropped daemon apart from one that is alive and merely incompatible — the two used
 /// to be the same `Ok(())`, which is how a version mismatch came to be reported as
-/// "The Nullgate service isn't running".
+/// "The Gvan service isn't running".
 #[derive(PartialEq, Eq)]
 enum StreamEnd {
     /// The connection closed, or never opened. `was_live` distinguishes "we were
@@ -569,7 +569,7 @@ async fn stream_events(
 /// Install the app stylesheet: a base "frameless" look on every platform, plus a
 /// Windows 11-leaning layer (Segoe UI, accent, rounding) on Windows. (Borrowed
 /// from seed-sync-gtk; macOS has no extra sheet there either.)
-/// Register the bundled app icon (`nullgate-icon-*.png`) into the icon theme under
+/// Register the bundled app icon (`gvan-icon-*.png`) into the icon theme under
 /// `APP_ID`, so `application_icon(APP_ID)` resolves on every platform (Windows'
 /// GTK theme has no entry for it otherwise). Also sets it as the default window
 /// icon. Best-effort.
@@ -584,14 +584,14 @@ fn install_app_icon() {
     // per-size app icon so the window/taskbar icon is crisp at each size (16 and 32
     // are downscaled from the 1024 master; 64+ are the artist's sizes). Always
     // (over)write so a replaced asset takes effect next launch.
-    let base = dirs.cache_dir().join("nullgate").join("icons");
+    let base = dirs.cache_dir().join("gvan").join("icons");
     let sizes: [(&str, &[u8]); 6] = [
-        ("16x16", include_bytes!("../../../img/nullgate-icon-16.png")),
-        ("32x32", include_bytes!("../../../img/nullgate-icon-32.png")),
-        ("64x64", include_bytes!("../../../img/nullgate-icon-64.png")),
-        ("128x128", include_bytes!("../../../img/nullgate-icon-128.png")),
-        ("256x256", include_bytes!("../../../img/nullgate-icon-256.png")),
-        ("512x512", include_bytes!("../../../img/nullgate-icon-512.png")),
+        ("16x16", include_bytes!("../../../img/gvan-icon-16.png")),
+        ("32x32", include_bytes!("../../../img/gvan-icon-32.png")),
+        ("64x64", include_bytes!("../../../img/gvan-icon-64.png")),
+        ("128x128", include_bytes!("../../../img/gvan-icon-128.png")),
+        ("256x256", include_bytes!("../../../img/gvan-icon-256.png")),
+        ("512x512", include_bytes!("../../../img/gvan-icon-512.png")),
     ];
     for (size, bytes) in sizes {
         let apps = base.join("hicolor").join(size).join("apps");
@@ -679,7 +679,7 @@ fn action_palette_css(dark: bool) -> String {
 
 /// Path of the small file remembering the window size (best-effort).
 fn window_state_path() -> Option<PathBuf> {
-    directories::ProjectDirs::from("io.github", "steeb_k", "Nullgate")
+    directories::ProjectDirs::from("io.github", "sham", "Gvan")
         .map(|d| d.config_dir().join("gui-window"))
 }
 
@@ -726,7 +726,7 @@ fn setup_runtime_env() {
     // this, the bundled share/lib/etc aren't found and GTK falls back to a system
     // prefix (absent on a user's machine → file-chooser / pixbuf crash).
     let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
-    // <prefix>/MacOS/nullgate -> prefix is Nullgate.app/Contents (holds lib/, share/, etc/).
+    // <prefix>/MacOS/gvan -> prefix is Gvan.app/Contents (holds lib/, share/, etc/).
     let Some(prefix) = exe.parent().and_then(|bin| bin.parent()) else {
         return;
     };
@@ -772,7 +772,7 @@ fn setup_runtime_env() {
 #[cfg(not(target_os = "macos"))]
 fn setup_runtime_env() {}
 
-/// Which of the binary's three roles to run. The same `nullgate` binary is the
+/// Which of the binary's three roles to run. The same `gvan` binary is the
 /// GUI window, the headless tray agent (`--agent`), or a version probe.
 #[derive(Debug, PartialEq, Eq)]
 enum Mode {
@@ -795,7 +795,7 @@ fn main() -> glib::ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let mode = parse_mode(&args);
     if mode == Mode::Version {
-        println!("nullgate {}", env!("CARGO_PKG_VERSION"));
+        println!("gvan {}", env!("CARGO_PKG_VERSION"));
         return glib::ExitCode::SUCCESS;
     }
     // Before any GLib/GTK call: on macOS, redirect GTK to the bundled resources.
@@ -815,7 +815,7 @@ fn main() -> glib::ExitCode {
 
     // macOS/Windows: GApplication can't be trusted to dedupe us (macOS has no D-Bus
     // session bus; Windows only has GLib's fragile autolaunched one — see the module
-    // docs), so a second launch — e.g. the tray's "Open Nullgate" while the window is
+    // docs), so a second launch — e.g. the tray's "Open Gvan" while the window is
     // already up — would build a duplicate window. Hand the request to the existing
     // window instead, and exit.
     #[cfg(any(target_os = "macos", windows))]
@@ -827,7 +827,7 @@ fn main() -> glib::ExitCode {
     // Whenever the GUI starts, make sure the tray agent is up. The agent is a
     // single-instance app, so this is a no-op if one is already running (e.g. from
     // login autostart); but it guarantees the tray appears the first time you open
-    // Nullgate after an install, without waiting for the next login. The agent is a
+    // Gvan after an install, without waiting for the next login. The agent is a
     // separate process and keeps running after this GUI window is closed.
     //
     // Single-instance is enforced by GApplication on Linux only. On macOS its D-Bus
@@ -859,15 +859,15 @@ fn main() -> glib::ExitCode {
     // Pin the GLib program/application name to the product brand. GTK otherwise
     // derives these from argv[0] (the binary name), and on Windows the program
     // name feeds the window-class / taskbar identity — so without this the running
-    // process can surface under the crate codename instead of "Nullgate".
-    glib::set_prgname(Some("Nullgate"));
-    glib::set_application_name("Nullgate");
+    // process can surface under the crate codename instead of "Gvan".
+    glib::set_prgname(Some("Gvan"));
+    glib::set_application_name("Gvan");
 
     let app = adw::Application::builder().application_id(APP_ID).build();
     #[cfg(any(target_os = "macos", windows))]
     let present_requests = RefCell::new(present_requests);
     app.connect_activate(move |app| {
-        // Re-launched (e.g. from the tray's "Open Nullgate", or the notification's
+        // Re-launched (e.g. from the tray's "Open Gvan", or the notification's
         // click action) while already running: single-instance activation just
         // presents the existing window rather than building a second one.
         if let Some(win) = app.active_window() {
@@ -1030,17 +1030,17 @@ fn build_ui(app: &adw::Application, net: Net, rx: async_channel::Receiver<UiMsg>
     let (win_w, win_h) = load_window_size();
     let window = adw::ApplicationWindow::builder()
         .application(app)
-        .title("Nullgate")
+        .title("Gvan")
         .default_width(win_w)
         .default_height(win_h)
         .build();
 
     // --- main header (static branding; carries the window controls) ---
-    // "Nullgate" is the product name for this GUI client (codename ipn-gui).
+    // "Gvan" is the product name for this GUI client (codename ipn-gui).
     let header = adw::HeaderBar::new();
     // Title only — no version subtitle. It crowded the header bar, and the version is
     // already on the About row (and in the About dialog).
-    header.set_title_widget(Some(&adw::WindowTitle::new("Nullgate", "")));
+    header.set_title_widget(Some(&adw::WindowTitle::new("Gvan", "")));
 
     // "+" create/join — only shown when not in a network (toggled below).
     let add_btn = gtk::MenuButton::builder()
@@ -1522,7 +1522,7 @@ fn build_ui(app: &adw::Application, net: Net, rx: async_channel::Receiver<UiMsg>
         let net = net.clone();
         ui.service_banner.connect_button_clicked(move |_| {
             net.restart_service();
-            net.toast("Starting the Nullgate service…");
+            net.toast("Starting the Gvan service…");
         });
     }
     {
@@ -1663,7 +1663,7 @@ fn build_ui(app: &adw::Application, net: Net, rx: async_channel::Receiver<UiMsg>
     // Quit accelerator. The GUI is now a normal window: closing it (or this
     // shortcut) closes the window and quits the GUI process only — the daemon and
     // the tray agent keep running, so the network stays up. Ctrl+Q on Windows/Linux;
-    // the standard Cmd+Q on macOS. Reopen from the tray's "Open Nullgate".
+    // the standard Cmd+Q on macOS. Reopen from the tray's "Open Gvan".
     {
         let action = gtk::gio::SimpleAction::new("quit", None);
         let w = window.clone();
@@ -1708,7 +1708,7 @@ fn build_ui(app: &adw::Application, net: Net, rx: async_channel::Receiver<UiMsg>
     }
 
     // Closing the window quits the GUI process (a normal app). The daemon + tray
-    // agent keep running, so the network stays up; reopen from "Open Nullgate".
+    // agent keep running, so the network stays up; reopen from "Open Gvan".
     window.connect_close_request(move |w| {
         save_window_size(w);
         glib::Propagation::Proceed
@@ -1727,11 +1727,11 @@ fn build_ui(app: &adw::Application, net: Net, rx: async_channel::Receiver<UiMsg>
 }
 
 /// Launch (or focus) the GUI window as a separate process — used by the tray's
-/// "Open Nullgate" and by notification clicks. The GUI is a single-instance
+/// "Open Gvan" and by notification clicks. The GUI is a single-instance
 /// GApplication, so if one is already open this just presents it. `current_exe`
 /// with no arguments selects GUI mode (see [`parse_mode`]).
 ///
-/// Note for macOS: this must spawn the executable directly. `open -a Nullgate.app`
+/// Note for macOS: this must spawn the executable directly. `open -a Gvan.app`
 /// looks like the idiomatic call, but the tray agent runs the bundle's
 /// `CFBundleExecutable`, so Launch Services already counts the bundle as "running"
 /// and merely sends an activate event to the headless agent — no window ever
@@ -1744,7 +1744,7 @@ pub(crate) fn launch_gui() {
 }
 
 /// This binary's path, for spawning a fresh copy of it. After an in-place upgrade
-/// (dpkg, rpm, pacman and `nullgatectl` all replace the file by rename) Linux reports
+/// (dpkg, rpm, pacman and `gvanctl` all replace the file by rename) Linux reports
 /// a running image as `<path> (deleted)`, which names no file, while the new binary
 /// sits at `<path>`. Without this the long-lived tray agent could neither relaunch
 /// onto the new version nor open the window: the tray vanished until next login.
@@ -1759,11 +1759,11 @@ fn strip_deleted_suffix(exe: PathBuf) -> PathBuf {
     }
 }
 
-/// Ensure the tray agent is running by spawning `nullgate --agent` as a detached
+/// Ensure the tray agent is running by spawning `gvan --agent` as a detached
 /// process. The agent is single-instance — a GApplication primary on Linux, an
 /// `flock` holder on macOS, a named-mutex holder on Windows — so if one is already
 /// running (from login autostart, or a prior GUI start) the new process hands off
-/// to it and exits, making this safe to call unconditionally. This is how the tray reliably appears whenever Nullgate
+/// to it and exits, making this safe to call unconditionally. This is how the tray reliably appears whenever Gvan
 /// is used, without the user ever having to launch the agent by hand.
 pub(crate) fn spawn_agent() {
     if let Some(exe) = spawnable_exe() {
@@ -1803,7 +1803,7 @@ pub(crate) fn relaunch_agent() {
 }
 
 /// On Windows the GUI is restarted externally, so there's nothing to do here: the
-/// SYSTEM auto-updater (`packaging/windows/nullgate-update.ps1`) relaunches it in
+/// SYSTEM auto-updater (`packaging/windows/gvan-update.ps1`) relaunches it in
 /// the user's session, and the installer's Restart Manager covers interactive MSI
 /// runs (see `register_restart_cmd`).
 #[cfg(windows)]
@@ -1876,7 +1876,7 @@ fn set_service_banner(ui: &Ui, st: ServiceBanner) {
     match st {
         ServiceBanner::Hidden => b.set_revealed(false),
         ServiceBanner::DaemonDown => {
-            b.set_title("The Nullgate service isn't running");
+            b.set_title("The Gvan service isn't running");
             b.set_button_label(Some("Start service"));
             b.set_revealed(true);
         }
@@ -1907,7 +1907,7 @@ fn connecting_page() -> adw::StatusPage {
     spinner.start();
     adw::StatusPage::builder()
         .title("Connecting…")
-        .description("Reaching the Nullgate background service.")
+        .description("Reaching the Gvan background service.")
         .css_classes(["empty-state"])
         .child(&spinner)
         .vexpand(true)
@@ -1931,7 +1931,7 @@ fn version_mismatch_page(daemon: u32, gui: u32) -> adw::StatusPage {
         .title("Version mismatch")
         .description(format!(
             "The app (IPC v{gui}) and the background service (IPC v{daemon}) are different \
-             versions. Update both Nullgate components to the same release."
+             versions. Update both Gvan components to the same release."
         ))
         .css_classes(["empty-state"])
         .vexpand(true)
@@ -2029,7 +2029,7 @@ fn member_row_subtitle(m: &MemberView) -> String {
 /// Paint a member row's action button: the user's label, the fill for their
 /// chosen color, and — when the device is offline — a dim wash.
 ///
-/// The dim is a hint, not a barrier: the button stays clickable because Nullgate
+/// The dim is a hint, not a barrier: the button stays clickable because Gvan
 /// can't know whether a given command needs the peer up (a wake-on-LAN doesn't).
 fn style_action_button(btn: &gtk::Button, label: &str, color: ActionColor, online: bool) {
     btn.set_label(label);
@@ -2230,7 +2230,7 @@ fn build_main_page(ui: &Ui, net: &Net, window: &adw::ApplicationWindow) -> Rc<Ma
     {
         // About opens the standard dialog (not a flyout) — no chevron suffix.
         let row = adw::ActionRow::builder()
-            .title("About Nullgate")
+            .title("About Gvan")
             .subtitle(format!("Version {}", env!("CARGO_PKG_VERSION")))
             .activatable(true)
             .build();
@@ -2599,7 +2599,7 @@ fn render_relays(ui: &Ui, st: &RelayStatus, net: &Net, window: &adw::Application
         }
         RelayApply::Failed { reason } => {
             ui.relay_apply_banner
-                .set_title("Saved, but not applied — restart the Nullgate daemon");
+                .set_title("Saved, but not applied — restart the Gvan daemon");
             ui.relay_apply_banner.set_tooltip_text(Some(reason));
             ui.relay_apply_banner.set_revealed(true);
         }
@@ -2729,7 +2729,7 @@ fn probe_relay(
             Ok(IpcResponse::Ok) => Ok(()),
             Ok(IpcResponse::Err(e)) => Err(e),
             Ok(_) => Err("Unexpected response from the daemon.".into()),
-            Err(_) => Err("Can't reach the Nullgate daemon.".into()),
+            Err(_) => Err("Can't reach the Gvan daemon.".into()),
         })
     });
 }
@@ -2762,7 +2762,7 @@ fn add_relay_dialog(window: &adw::ApplicationWindow, net: &Net, cur: &RelaySetti
 
     let body = gtk::Label::new(Some(
         "The address of your own iroh relay. If it requires an access token, paste it below. \
-         Nullgate connects to the relay to check it before saving.",
+         Gvan connects to the relay to check it before saving.",
     ));
     body.set_wrap(true);
     body.set_justify(gtk::Justification::Center);
@@ -3817,13 +3817,13 @@ fn show_about(window: &adw::ApplicationWindow) {
     // once the project is public.)
     let about = adw::AboutWindow::builder()
         .transient_for(window)
-        .application_name("Nullgate")
+        .application_name("Gvan")
         .application_icon(APP_ID)
         .version(env!("CARGO_PKG_VERSION"))
         .developer_name("kznjk")
         .license_type(gtk::License::Gpl30)
-        .website("https://github.com/steeb-k/nullgate")
-        .issue_url("https://github.com/steeb-k/nullgate/issues")
+        .website("https://github.com/tagmansuperduperpower-collab/Gdroid-van")
+        .issue_url("https://github.com/tagmansuperduperpower-collab/Gdroid-van/issues")
         .build();
     about.present();
 }
@@ -3980,18 +3980,18 @@ mod mode_tests {
     #[test]
     fn replaced_exe_relaunches_from_its_path() {
         assert_eq!(
-            strip_deleted_suffix(PathBuf::from("/usr/bin/nullgate (deleted)")),
-            PathBuf::from("/usr/bin/nullgate")
+            strip_deleted_suffix(PathBuf::from("/usr/bin/gvan (deleted)")),
+            PathBuf::from("/usr/bin/gvan")
         );
         assert_eq!(
-            strip_deleted_suffix(PathBuf::from("/usr/local/bin/nullgate")),
-            PathBuf::from("/usr/local/bin/nullgate")
+            strip_deleted_suffix(PathBuf::from("/usr/local/bin/gvan")),
+            PathBuf::from("/usr/local/bin/gvan")
         );
     }
 
     fn args(extra: &[&str]) -> Vec<String> {
         // argv[0] is always the program path; extra flags follow.
-        std::iter::once("nullgate".to_string()).chain(extra.iter().map(|s| s.to_string())).collect()
+        std::iter::once("gvan".to_string()).chain(extra.iter().map(|s| s.to_string())).collect()
     }
 
     /// No flags → the GUI window.

@@ -1,7 +1,7 @@
-# Assemble a self-contained Windows distribution of Nullgate, for x86_64 or arm64.
+# Assemble a self-contained Windows distribution of Gvan, for x86_64 or arm64.
 #
 # Mirrors seed-sync-gtk's bundling: copies the GTK4/libadwaita runtime (DLLs,
-# compiled GSettings schemas, gdk-pixbuf loaders, icon theme) next to nullgate.exe so
+# compiled GSettings schemas, gdk-pixbuf loaders, icon theme) next to gvan.exe so
 # the app runs on a machine with no GTK install. Also fetches wintun.dll, which
 # tun-rs loads at runtime to bring up the virtual interface (routing).
 #
@@ -38,7 +38,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$name = "nullgate-windows-$Arch"
+$name = "gvan-windows-$Arch"
 $dist = Join-Path $root "dist\$name"
 $wintunVer = "0.14.1"
 
@@ -82,13 +82,13 @@ if (Test-Path $dist) { Remove-Item -Recurse -Force $dist }
 New-Item -ItemType Directory -Force -Path "$dist\bin" | Out-Null
 
 # 1. Our binaries: GUI (unprivileged), daemon (the service), CLI.
-Copy-Item "$guiDir\nullgate.exe" "$dist\bin\"
-Copy-Item "$svcDir\nullgate-daemon.exe" "$dist\bin\"
-Copy-Item "$svcDir\nullgate-cli.exe" "$dist\bin\"
+Copy-Item "$guiDir\gvan.exe" "$dist\bin\"
+Copy-Item "$svcDir\gvan-daemon.exe" "$dist\bin\"
+Copy-Item "$svcDir\gvan-cli.exe" "$dist\bin\"
 
 # Auto-update engine (the MSI installs it next to the exes and registers a daily
 # SYSTEM scheduled task that runs it; harmless in the portable zip too).
-Copy-Item "$root\packaging\windows\nullgate-update.ps1" "$dist\bin\"
+Copy-Item "$root\packaging\windows\gvan-update.ps1" "$dist\bin\"
 
 # 2. wintun.dll (cached in vendor\wintun\<arch>). tun-rs loads it at runtime; without
 #    it the app still runs but routing stays off. The DLL is arch-specific and this is
@@ -216,11 +216,11 @@ if ($iconTool -and (Test-Path "$dist\share\icons\Adwaita\index.theme")) {
 #    GUI normally — no per-launch elevation.
 $install = @'
 @echo off
-REM Install + start the Nullgate daemon as a Windows service (one-time, elevated).
+REM Install + start the Gvan daemon as a Windows service (one-time, elevated).
 set HERE=%~dp0
-powershell -Command "Start-Process -FilePath '%HERE%bin\nullgate-daemon.exe' -ArgumentList 'install' -Verb RunAs"
-echo If you approved the UAC prompt, the Nullgate service is now running.
-echo Now launch Nullgate.bat (no elevation needed).
+powershell -Command "Start-Process -FilePath '%HERE%bin\gvan-daemon.exe' -ArgumentList 'install' -Verb RunAs"
+echo If you approved the UAC prompt, the Gvan service is now running.
+echo Now launch Gvan.bat (no elevation needed).
 pause
 '@
 Set-Content -Path "$dist\1. Install service (admin).bat" -Value $install -Encoding ASCII
@@ -228,7 +228,7 @@ Set-Content -Path "$dist\1. Install service (admin).bat" -Value $install -Encodi
 $uninstall = @'
 @echo off
 set HERE=%~dp0
-powershell -Command "Start-Process -FilePath '%HERE%bin\nullgate-daemon.exe' -ArgumentList 'uninstall' -Verb RunAs"
+powershell -Command "Start-Process -FilePath '%HERE%bin\gvan-daemon.exe' -ArgumentList 'uninstall' -Verb RunAs"
 pause
 '@
 Set-Content -Path "$dist\Uninstall service (admin).bat" -Value $uninstall -Encoding ASCII
@@ -236,9 +236,9 @@ Set-Content -Path "$dist\Uninstall service (admin).bat" -Value $uninstall -Encod
 $gui = @'
 @echo off
 set HERE=%~dp0
-start "" "%HERE%bin\nullgate.exe"
+start "" "%HERE%bin\gvan.exe"
 '@
-Set-Content -Path "$dist\2. Nullgate.bat" -Value $gui -Encoding ASCII
+Set-Content -Path "$dist\2. Gvan.bat" -Value $gui -Encoding ASCII
 
 # 8. Check the bundle is complete and single-architecture.
 #    This matters most for arm64, which we cannot launch on an x86_64 build host: a
@@ -253,4 +253,4 @@ $zipOut = Join-Path $root "dist\$name.zip"
 if (Test-Path $zipOut) { Remove-Item -Force $zipOut }
 Compress-Archive -Path "$dist\*" -DestinationPath $zipOut
 Write-Host "Done: $zipOut"
-Write-Host "Run bin\nullgate.exe (or the .bat to elevate for routing)."
+Write-Host "Run bin\gvan.exe (or the .bat to elevate for routing)."

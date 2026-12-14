@@ -3,11 +3,11 @@
 #
 # Design constraints (see scripts/soak/README.md):
 #  - Zero app changes: phone reachability is judged from the DESKTOP side
-#    (a throwaway "soaknet" daemon + nullgate-cli), data usage from per-UID
+#    (a throwaway "soaknet" daemon + gvan-cli), data usage from per-UID
 #    netstats on the emulator. Raw dumps are always saved so numbers can be
 #    re-parsed later if a dumpsys format shifts.
-#  - Total isolation from the real Nullgate install: own --socket, own
-#    NULLGATE_DATA_DIR, TUN disabled. Nothing here touches ProgramData.
+#  - Total isolation from the real Gvan install: own --socket, own
+#    GVAN_DATA_DIR, TUN disabled. Nothing here touches ProgramData.
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -17,11 +17,11 @@ $script:SoakRoot   = Join-Path $script:RepoRoot 'target\soak'
 $script:SoakSock   = Join-Path $script:SoakRoot 'soak.sock'
 $script:DaemonData = Join-Path $script:SoakRoot 'daemon-data'
 $script:DaemonLogs = Join-Path $script:SoakRoot 'daemon-logs'
-$script:DaemonExe  = Join-Path $script:RepoRoot 'target\debug\nullgate-daemon.exe'
-$script:CliExe     = Join-Path $script:RepoRoot 'target\debug\nullgate-cli.exe'
+$script:DaemonExe  = Join-Path $script:RepoRoot 'target\debug\gvan-daemon.exe'
+$script:CliExe     = Join-Path $script:RepoRoot 'target\debug\gvan-cli.exe'
 $script:ConfigPath = Join-Path $script:SoakRoot 'soak-config.json'
 $script:PidPath    = Join-Path $script:SoakRoot 'daemon.pid'
-$script:Pkg        = 'io.github.steeb_k.nullgate'
+$script:Pkg        = 'io.github.sham.gvan'
 $script:RunDir       = $null    # set by New-SoakRun
 # NOT named $script:Scenario: when run-soak.ps1 dot-sources this file, a bare
 # `$script:Scenario = ''` assigns to run-soak's own [ValidateSet] PARAMETER of
@@ -239,7 +239,7 @@ function Get-SoakBin([string]$Name) {
 function Update-SoakBins {
     $binDir = Join-Path $script:SoakRoot 'bin'
     New-Item -ItemType Directory -Force $binDir | Out-Null
-    foreach ($n in 'nullgate-daemon.exe', 'nullgate-cli.exe') {
+    foreach ($n in 'gvan-daemon.exe', 'gvan-cli.exe') {
         $src = Join-Path $script:RepoRoot "target\debug\$n"
         if (-not (Test-Path $src)) { Fail "Build first: cargo build -p ipn-daemon -p ipn-cli (missing $src)" }
         try { Copy-Item $src $binDir -Force } catch { Warn "couldn't refresh $n (in use?) — keeping the existing copy" }
@@ -253,15 +253,15 @@ function Start-SoakDaemon {
 
     $saved = @{}
     $envs = @{
-        NULLGATE_DATA_DIR             = $script:DaemonData
-        NULLGATE_LOG_DIR              = $script:DaemonLogs
-        NULLGATE_DISABLE_TUN          = '1'
-        NULLGATE_SECRETS_FILE_ONLY    = '1'
-        NULLGATE_DISABLE_POWER_EVENTS = '1'
+        GVAN_DATA_DIR             = $script:DaemonData
+        GVAN_LOG_DIR              = $script:DaemonLogs
+        GVAN_DISABLE_TUN          = '1'
+        GVAN_SECRETS_FILE_ONLY    = '1'
+        GVAN_DISABLE_POWER_EVENTS = '1'
     }
     foreach ($k in $envs.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $envs[$k]) }
     try {
-        $p = Start-Process -FilePath (Get-SoakBin 'nullgate-daemon.exe') `
+        $p = Start-Process -FilePath (Get-SoakBin 'gvan-daemon.exe') `
             -ArgumentList '--socket', $script:SoakSock, '--data-dir', $script:DaemonData, 'run' `
             -RedirectStandardOutput (Join-Path $script:SoakRoot 'daemon-stdout.log') `
             -RedirectStandardError (Join-Path $script:SoakRoot 'daemon-stderr.log') `
@@ -290,7 +290,7 @@ function Stop-SoakDaemon {
 
 function Invoke-Cli {
     param([Parameter(ValueFromRemainingArguments)] [string[]]$Rest)
-    $cli = Get-SoakBin 'nullgate-cli.exe'
+    $cli = Get-SoakBin 'gvan-cli.exe'
     if (-not (Test-Path $cli)) { Fail "Build first: cargo build -p ipn-daemon -p ipn-cli (missing $cli)" }
     $out = & $cli --socket $script:SoakSock @Rest 2>&1 | Out-String
     @{ Ok = ($LASTEXITCODE -eq 0); Out = $out }

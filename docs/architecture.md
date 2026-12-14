@@ -1,6 +1,6 @@
 # How it works
 
-Nullgate is a peer-to-peer virtual LAN built on [iroh](https://www.iroh.computer). There are no
+Gvan is a peer-to-peer virtual LAN built on [iroh](https://www.iroh.computer). There are no
 accounts and no central coordinator — devices find and authenticate each other directly, and
 the membership list is a small signed document every member replicates.
 
@@ -64,7 +64,7 @@ the membership list is a small signed document every member replicates.
   which is the only way to ask the question — the token rides on the websocket upgrade and the
   relay's access check runs *after* it, so a rejected client gets the same `101` as anyone else and
   is dropped inside the stream. It never touches the running endpoint, so it can't wedge the socket
-  actor. Exposed as `IpcRequest::ProbeRelay`, and used by both clients: `nullgate-cli relay add`
+  actor. Exposed as `IpcRequest::ProbeRelay`, and used by both clients: `gvan-cli relay add`
   refuses a token the relay won't take, and the GUI tests a relay before saving it (in-dialog, with
   an **Add anyway** escape) and again on demand from each row. A wrong token and an unreachable relay
   are indistinguishable from outside, and the error says so.
@@ -138,7 +138,7 @@ the membership list is a small signed document every member replicates.
 
 ### Never tunnel our own mesh traffic
 
-Nullgate's underlay (iroh's QUIC) must never be carried by Nullgate's overlay. Nothing prevents
+Gvan's underlay (iroh's QUIC) must never be carried by Gvan's overlay. Nothing prevents
 that by default, and the failure is quiet and expensive:
 
 - iroh advertises **every** non-loopback local interface address as a direct-address candidate.
@@ -229,17 +229,17 @@ when opening a QUIC multipath path to a candidate address fails with `MaxPathIdR
 connection already holds its 8 paths) or `RemoteCidsExhausted`, iroh queues the address and retries
 333 ms later **on every connection to that remote** — and each connection still at the cap re-queues
 it. With `C` connections to one peer the queue multiplies by `C` every tick, with no dedup and no
-cap. Nullgate always holds several connections per peer (mesh, gossip, docs, blobs), so the
+cap. Gvan always holds several connections per peer (mesh, gossip, docs, blobs), so the
 precondition is permanent; the trigger is a peer advertising addresses we cannot route to (IPv6 on
 a v4-only host, the members' own `10.99.0.x` TUN addresses that iroh insists on advertising), which
 keeps the path-id budget pinned. The growth is CPU-bound rather than a leak, which is why it looked
 like 10–40 MB/s rather than a doubling, and why it never showed at default log levels — the requeue
 is a `trace!`. The fix is our patched iroh (root `Cargo.toml` `[patch.crates-io]` → the
-`steeb-k/iroh` fork, branch `nullgate-1.0.0`): the queue is deduplicated (an address is retried once
+`Sham/iroh` fork, branch `gvan-1.0.0`): the queue is deduplicated (an address is retried once
 per tick however many connections failed it) and capped at 64 distinct addresses, oldest evicted
 first, with unit tests in `remote_state.rs`. The watchdog (`ipn-daemon/src/watchdog.rs`) stays as a
-backstop — RSS sampled every 30 s, past a limit (default 1024 MB; `NULLGATE_MEM_LIMIT_MB`,
-`NULLGATE_MEM_CHECK_SECS`; `0` disables) it notes the reason in the crash log and exits 92 so the
+backstop — RSS sampled every 30 s, past a limit (default 1024 MB; `GVAN_MEM_LIMIT_MB`,
+`GVAN_MEM_CHECK_SECS`; `0` disables) it notes the reason in the crash log and exits 92 so the
 service manager restarts it — but with the patch in place a trip is a bug report, not routine. The
 reachable-only re-seed throttle (above) is kept for what it actually does — fewer dials to dead
 members — not for the cache-churn story it was originally credited with.
@@ -249,7 +249,7 @@ offline→online within seconds, which every *other* machine's daemon observes �
 turn into a "came online" notification each time. The tray agent (`notify_newly_online` in
 `ipn-gui/src/notify.rs`) tracks, per peer,
 when it first went dark this session and only announces a return once the absence has exceeded a
-threshold (default 2 minutes; `NULLGATE_ONLINE_DEBOUNCE_SECS`), so routine restarts stay silent
+threshold (default 2 minutes; `GVAN_ONLINE_DEBOUNCE_SECS`), so routine restarts stay silent
 while a genuine reconnection still notifies.
 
 **Sleep/wake (`ipn-daemon/src/power.rs`).** The debounce above cannot help a *suspended* device: it
@@ -270,7 +270,7 @@ The policy in `power.rs` is platform-free; the backend is not. macOS uses `IOPMC
 wake identically — `IOPMConnection` instead hands the callback the system *capability* bits, and a
 wake without the graphics bit is a dark wake. Windows' Modern Standby (S0) has the same problem and
 would hook `PowerRegisterSuspendResumeNotification`; Linux would take a logind sleep inhibitor.
-Neither is implemented. `NULLGATE_DISABLE_POWER_EVENTS=1` turns the whole thing off.
+Neither is implemented. `GVAN_DISABLE_POWER_EVENTS=1` turns the whole thing off.
 
 ## Components (crates)
 - `ipn-core` — the engine: iroh node, signed roster, admission + emoji verification, presence,
@@ -280,10 +280,10 @@ Neither is implemented. `NULLGATE_DISABLE_POWER_EVENTS=1` turns the whole thing 
 - `ipn-daemon` — the **privileged** part: owns the iroh node + TUN and serves the GUI over IPC.
   Runs as a LocalSystem service on Windows, or with `CAP_NET_ADMIN` (via `setcap`) / systemd on
   Linux.
-- `ipn-gui` — **Nullgate**, the GTK4 + libadwaita desktop app (binary `nullgate`). **Unprivileged** —
-  it only talks to the daemon, so day-to-day use never needs admin/root. ("Nullgate" is the
+- `ipn-gui` — **Gvan**, the GTK4 + libadwaita desktop app (binary `gvan`). **Unprivileged** —
+  it only talks to the daemon, so day-to-day use never needs admin/root. ("Gvan" is the
   product name shown in the UI and docs; `ipn-gui` remains the codebase codename.) The same binary
-  has a second, **headless mode** — `nullgate --agent`, the **tray agent** (`ipn-gui/src/agent.rs`):
+  has a second, **headless mode** — `gvan --agent`, the **tray agent** (`ipn-gui/src/agent.rs`):
   it owns the system tray + desktop notifications, and launches the GUI window on demand. See
   *Why the tray is a separate agent* below.
 - `ipn-cli` — a small headless client (status / create / join / approve / remove / rotate …),
@@ -344,18 +344,18 @@ means the privileged work is isolated in a tiny background service while the app
 as you — so you elevate once at install time, never per launch.
 
 The one exception is (re)starting the service when it's stopped or degraded — offered both by the
-GUI's status banner and by the tray agent's **Restart Nullgate daemon** item. The unprivileged app
+GUI's status banner and by the tray agent's **Restart Gvan daemon** item. The unprivileged app
 can't talk to a dead daemon and can't restart a privileged service on its own, so it raises the OS's
 own graphical elevation prompt. On **Windows** it UAC-elevates the (code-signed) daemon binary
-directly — `nullgate-daemon.exe restart` (a subcommand that stops, waits for Stopped, then starts)
+directly — `gvan-daemon.exe restart` (a subcommand that stops, waits for Stopped, then starts)
 via `ShellExecuteExW`'s `runas` verb — so **no PowerShell/`sc.exe`** is involved and the consent
-dialog shows the *Nullgate* publisher. On **Linux** it's polkit (`pkexec systemctl restart …`), and
+dialog shows the *Gvan* publisher. On **Linux** it's polkit (`pkexec systemctl restart …`), and
 on **macOS** the auth dialog (`osascript … with administrator privileges` → `launchctl kickstart`).
 This is a one-shot elevated helper (`ipn-gui/src/service_ctl.rs`); the app never holds privilege, and
 its 2-second reconnect loop clears the banner once the daemon is back.
 
 ### Why the tray is a separate agent
-The persistent, always-there part of Nullgate is the **daemon** — it owns the network. Yet the
+The persistent, always-there part of Gvan is the **daemon** — it owns the network. Yet the
 daemon is a *system service* (Windows session 0, a root systemd unit, a macOS LaunchDaemon), and a
 system service is walled off from the user's graphical session: it **cannot draw a tray icon or post
 a notification you'd see**. So the tray can't live in the daemon. It also shouldn't live in the GUI
@@ -363,18 +363,18 @@ window — tying it there means a resource-heavy GUI must run hidden at all time
 disappears the moment the GUI is closed or crashes (misleading, since the network is still up).
 
 The tray therefore runs in a **third process**: a lightweight, unprivileged **tray agent**
-(`nullgate --agent`), subscribing to the daemon over the same IPC socket the GUI uses, that:
+(`gvan --agent`), subscribing to the daemon over the same IPC socket the GUI uses, that:
 
 - owns the **tray icon** (`ipn-gui/src/tray.rs` — `tray-icon` on Windows/macOS, `ksni` on Linux)
   and all **desktop notifications** (`ipn-gui/src/notify.rs`), so alerts fire even with the GUI
   closed and the tray survives a GUI crash;
-- launches the **GUI window** on demand (tray *Open Nullgate*, or a notification click). The GUI is
+- launches the **GUI window** on demand (tray *Open Gvan*, or a notification click). The GUI is
   single-instance, so re-launch just presents the existing window;
-- offers **Restart Nullgate daemon** (the same elevated helper the GUI's banner uses) and **Quit
-  Nullgate** (disconnect, then quit the agent).
+- offers **Restart Gvan daemon** (the same elevated helper the GUI's banner uses) and **Quit
+  Gvan** (disconnect, then quit the agent).
 
 The GUI is now a normal window: closing it quits the GUI process only; the daemon and agent keep
-running. The agent uses a distinct GApplication id (`…Nullgate.Agent`) so it and the GUI can both be
+running. The agent uses a distinct GApplication id (`…Gvan.Agent`) so it and the GUI can both be
 primary instances at once; on Windows it registers the same AppUserModelID for toast attribution.
 
 **Ensuring the agent is up.** The agent must be running for the tray to exist, so it is (re)launched
@@ -387,11 +387,11 @@ silently stop deduping — so both roles carry their own guard there, an `flock`
 with a "present yourself" channel so a second GUI launch raises the existing window:
 
 - **at login** — the per-user autostart entry (Windows Run key / macOS LaunchAgent / Linux XDG
-  autostart) runs `nullgate --agent`;
-- **when the GUI starts** — `main()` spawns `nullgate --agent` (see `spawn_agent`), so opening the
+  autostart) runs `gvan --agent`;
+- **when the GUI starts** — `main()` spawns `gvan --agent` (see `spawn_agent`), so opening the
   app brings the tray up immediately even on a fresh install where autostart hasn't fired yet;
 - **on install/upgrade** — the platform installers launch the agent in the user's session as their
-  last step (`nullgatectl` on Linux/macOS; the SYSTEM auto-updater's user-session relaunch on
+  last step (`gvanctl` on Linux/macOS; the SYSTEM auto-updater's user-session relaunch on
   Windows), so the tray appears without waiting for a re-login.
 
 Note the daemon is deliberately *not* one of these triggers: it runs in an isolated system session
@@ -459,7 +459,7 @@ behind a VpnService + carrier NAT), and mDNS discovery is not registered at all 
 ~700 ms multicast announcer whose replies the foreground-only multicast lock mostly can't hear;
 LAN-direct paths still form — QUIC NAT traversal exchanges local addresses over the relay).
 Desktop keeps all three defaults. The engine also logs a `net-stats` line once a minute (iroh
-byte/report deltas + its own dial/reseed/join/presence/burst counts, tag `nullgate` in logcat) —
+byte/report deltas + its own dial/reseed/join/presence/burst counts, tag `gvan` in logcat) —
 the instrumentation the soak harness (`scripts/soak/`) asserts against.
 
 **Foreground/visibility and foreign-VPN handling live in the service + `EngineHolder`.** Screen

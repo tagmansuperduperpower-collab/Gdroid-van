@@ -1,4 +1,4 @@
-# CLAUDE.md — agent guide for Nullgate (iroh-private-network)
+# CLAUDE.md — agent guide for Gvan (iroh-private-network)
 
 Read this before changing anything. It is the authoritative guide for how this repo is built,
 how features are added, and how they must be documented. Keep it accurate — if you change the
@@ -22,11 +22,11 @@ Rust workspace; each crate has one job. A feature usually flows through these la
 | `ipn-ipc` | Wire protocol (`IpcRequest`/`IpcResponse`/`IpcEvent`) + transport (named pipe / unix socket). Depends on `ipn-core` only for display DTOs. | expose a new engine action/event to clients |
 | `ipn-daemon` | Privileged process: owns the engine + TUN, serves IPC. Windows service + foreground modes. | route a new request to the engine |
 | `ipn-cli` | Headless IPC client (testing/scripting). | add a command for the new action |
-| `ipn-gui` | **Nullgate** — the GTK4 + libadwaita app (binary `nullgate`), unprivileged IPC client. The product name in UI/docs is "Nullgate"; `ipn-gui` stays as the codebase codename. The **same binary** also runs as the headless **tray agent** (`nullgate --agent`, `agent.rs`): it owns the tray + notifications and launches the GUI on demand. Also owns **optional per-device actions** (`actions.rs`) — the one feature with no engine/IPC layer at all (see the gotcha). | surface the feature in the UI (window) or the tray/notifications (agent) |
+| `ipn-gui` | **Gvan** — the GTK4 + libadwaita app (binary `gvan`), unprivileged IPC client. The product name in UI/docs is "Gvan"; `ipn-gui` stays as the codebase codename. The **same binary** also runs as the headless **tray agent** (`gvan --agent`, `agent.rs`): it owns the tray + notifications and launches the GUI on demand. Also owns **optional per-device actions** (`actions.rs`) — the one feature with no engine/IPC layer at all (see the gotcha). | surface the feature in the UI (window) or the tray/notifications (agent) |
 | `ipn-mobile` | UniFFI facade (`cdylib` `ipn_mobile`) wrapping `ipn-core` in-process for **Android** — no daemon/IPC. Exposes `MobileEngine` + an `EventListener` callback; the engine drives the `VpnService` TUN via fd injection. | expose an engine action/event to the Android app |
 
 The **Android app** lives in `android/` (Kotlin/Compose over `ipn-mobile`; binary product name
-"Nullgate", appId `io.github.steeb_k.nullgate`). It runs the engine in-process inside a foreground
+"Gvan", appId `io.github.sham.gvan`). It runs the engine in-process inside a foreground
 `VpnService` and routes a split tunnel for `10.99.0.0/24`. See `docs/android-packaging.md`. On
 Android, `ipn-core` compiles with `keyring`/geo gated out (file-backed secrets, no geolocation) and
 takes its display name from `set_device_name_override` (OS hostname is meaningless there); routing
@@ -82,14 +82,14 @@ Packaging + releases: see `docs/releasing.md` (+ `windows-/linux-/macos-/android
 0.1.0 we ship real installers with auto-update: **code-signed Windows MSIs** for x86_64 **and
 ARM64** (`scripts/build-msi.ps1 [-Arch arm64]`, Azure Trusted Signing — ARM64 is cross-built on the
 x86_64 box; ship both or neither, as the updater won't cross architectures), a **Linux**
-system-service tarball (`scripts/package-linux.sh` + `packaging/linux/nullgatectl`) plus a `.deb` and
+system-service tarball (`scripts/package-linux.sh` + `packaging/linux/gvanctl`) plus a `.deb` and
 `.rpm` built from its staged tree by nfpm (`scripts/package-linux-native.sh`, `packaging/linux/nfpm.yaml`)
 and an Arch `.pkg.tar.zst` plus an AUR source package (`packaging/arch/PKGBUILD`, pushed by hand via
 `scripts/aur-prepare.sh`); the deb/rpm/Arch assets feed signed apt/dnf/zypper/pacman repos on
 apps.kznjk.com, which a timer on that host pulls from `releases/latest` (nothing here pushes), and a **macOS**
 universal `.app` tarball
 (`scripts/setup-conda-macos.sh` once to build the conda-forge GTK env, then
-`scripts/package-macos.sh`, built on a Mac). Releases are **built and published by CI from a tag** to the **public** `steeb-k/nullgate` repo;
+`scripts/package-macos.sh`, built on a Mac). Releases are **built and published by CI from a tag** to the **public** `tagmansuperduperpower-collab/Gdroid-van` repo;
 the in-product updaters + `install.sh` read its `releases/latest`. `docs/ci-release.md` is the
 authority: `.github/workflows/release.yml` (tag push / dispatch) calls the reusable `build.yml`
 (linux, arch, android, macos, windows jobs), gates on the same checks as `ci.yml`, and publishes **one**
@@ -156,8 +156,8 @@ added.
   `iroh-mdns-address-lookup`) are pinned **together** in the root `Cargo.toml` and must be
   bumped together — after a bump run `cargo tree -d` and confirm a single `iroh-base`.
 - **`iroh` is consumed from our patched fork**, not crates.io: `[patch.crates-io]` in the root
-  `Cargo.toml` points `iroh`, `iroh-base`, `iroh-relay` and `iroh-dns` at `steeb-k/iroh` branch
-  `nullgate-1.0.0` (the v1.0.0 tag plus the `pending_open_paths` fix, see the gotcha). All four must
+  `Cargo.toml` points `iroh`, `iroh-base`, `iroh-relay` and `iroh-dns` at `Sham/iroh` branch
+  `gvan-1.0.0` (the v1.0.0 tag plus the `pending_open_paths` fix, see the gotcha). All four must
   be patched together — `iroh` reaches its siblings by `path`, so patching only `iroh` yields two
   `iroh-base`s. On an iroh bump: rebase the fork branch onto the new tag (or drop the patch once
   iroh#4390 is fixed upstream), then re-verify `cargo tree -d`.
@@ -171,13 +171,13 @@ added.
   on iroh#4293 (never-evicted `AddrMap`). That map is per remote *node* and can't outgrow the roster;
   the real bug is iroh#4390 (`remote_state.rs`): a path-open that fails with `MaxPathIdReached` /
   `RemoteCidsExhausted` is re-queued once **per connection to the remote** and retried every 333 ms,
-  so with ≥2 connections to a peer the queue multiplies every tick. Nullgate always has several
+  so with ≥2 connections to a peer the queue multiplies every tick. Gvan always has several
   (mesh + gossip + docs + blobs ALPNs), and peers' unroutable candidates (v6 on a v4-only host, the
   `10.99.0.x` TUN addresses) keep the 8-path budget pinned. It's CPU-bound, so it reads as 10–40
   MB/s, and it is a `trace!`, so the log shows nothing. Upstream's PR #4398 was closed unmerged and
   1.2.0 still has it. Our fork dedups + caps the queue (64). Don't remove the `[patch.crates-io]`
   without checking iroh#4390 is closed, and don't re-explain a watchdog trip with #4293.
-- **TUN needs privilege.** Tests and headless runs set `NULLGATE_DISABLE_TUN=1`; the engine honors
+- **TUN needs privilege.** Tests and headless runs set `GVAN_DISABLE_TUN=1`; the engine honors
   it and skips creating a real interface. Always set it in automated tests.
 - **Two signing traps CI already dodges — don't "simplify" them away.** (1) Windows: the Azure OIDC
   assertion lives 5 min; a build longer than the access token (~1 h) makes signtool fail with an
@@ -186,7 +186,7 @@ added.
   macOS: sign *after* lipo, never before (a signature covers all slices), with `--timestamp
   --options runtime` (notarization rejects anything else), and staple the ticket to the `.app`
   before tarring (a ticket on a `.dmg` doesn't travel inside a tarball). The CI certificate is a
-  second Developer ID under the same team; `nullgatectl` compares Team IDs, so that is invisible.
+  second Developer ID under the same team; `gvanctl` compares Team IDs, so that is invisible.
 - **`insert_relay`/`remove_relay` can block for *minutes*. Never `.await` them on a request path.**
   They look like setters but each awaits iroh's bounded socket-actor channel (`mpsc::channel(256)`),
   and that actor blocks on a per-remote `RemoteStateActor` (inbox of 16), which blocks on
@@ -225,13 +225,13 @@ added.
 - **The tray + notifications live in the agent, NOT the daemon or the GUI.** A system service can't
   draw UI in the user session (Windows session 0, root systemd/LaunchDaemon), so the tray can't be
   in the daemon; and tying it to the GUI made it vanish on close/crash. The persistent user-session
-  piece is `nullgate --agent` (`ipn-gui/src/agent.rs`) — it owns `tray.rs` + `notify.rs` and
+  piece is `gvan --agent` (`ipn-gui/src/agent.rs`) — it owns `tray.rs` + `notify.rs` and
   launches the GUI on demand. When adding a tray item or notification, put it in the **agent**; the
   GUI window keeps only in-app `adw::Toast`s. The agent is a headless GApplication with a distinct
-  app id (`…Nullgate.Agent`) and must stay `hold()`-ed (keep the guard, or `mem::forget` it — a
+  app id (`…Gvan.Agent`) and must stay `hold()`-ed (keep the guard, or `mem::forget` it — a
   dropped `ApplicationHoldGuard` quits it). The agent must be *running* for the tray to exist, so
   it's (re)launched from every session angle — **login** autostart (`--agent`), **GUI start**
-  (`spawn_agent` in `main()`), and the **installers on install/upgrade** (`nullgatectl`
+  (`spawn_agent` in `main()`), and the **installers on install/upgrade** (`gvanctl`
   `launch_agent_for_user`/`gui_agent_reload`; Windows via the updater's user-session relaunch).
   Single-instance makes every one of these a safe no-op if the agent is already up. The **daemon
   never launches it** (session 0 can't draw UI, and the agent's lifetime is independent of the
@@ -244,22 +244,22 @@ added.
   instead of respawning, and every launch again becomes primary (field-observed: one extra tray icon
   per GUI start, wedged until logoff). Both long-lived roles therefore rebuild the guarantee on
   kernel objects on both OSes. macOS, `flock` in `macos_single_instance` (`ipn-gui/src/main.rs`):
-  the **agent** takes `/tmp/nullgate-agent-<uid>.lock` (without it, each GUI start left another
-  agent and another tray icon), and the **GUI** takes `/tmp/nullgate-gui-<uid>.lock` plus a
+  the **agent** takes `/tmp/gvan-agent-<uid>.lock` (without it, each GUI start left another
+  agent and another tray icon), and the **GUI** takes `/tmp/gvan-gui-<uid>.lock` plus a
   `…-gui-<uid>.sock` that a second launch pokes so the existing window presents itself (without it,
-  the tray's *Open Nullgate* opened a duplicate window). Windows, named kernel objects in
+  the tray's *Open Gvan* opened a duplicate window). Windows, named kernel objects in
   `windows_single_instance` (same file): a `Local\…` **mutex per role** — only *existence* is
   tested, never ownership, and the object dies with its last handle, so a crash releases it like a
   dropped flock fd — plus a named auto-reset **event** the GUI primary waits on for the same
-  "present yourself" poke. Only Linux still relies on GApplication's own path. Do **not** "simplify" `launch_gui` to `open -a Nullgate.app`: the agent runs
+  "present yourself" poke. Only Linux still relies on GApplication's own path. Do **not** "simplify" `launch_gui` to `open -a Gvan.app`: the agent runs
   the bundle's `CFBundleExecutable`, so Launch Services thinks the app is already running and
-  activates the *headless agent* — the window never appears. Two corollaries for `nullgatectl`:
+  activates the *headless agent* — the window never appears. Two corollaries for `gvanctl`:
   stray GUI-spawned agents are not launchd jobs, so `launchctl bootout` won't stop them
   (`gui_agent_kill` pkills them and waits for the lock's fd to close); and `launchctl bootstrap` is a
   **no-op on an already-loaded job**, so always `bootout` first or a changed plist never takes effect
   (this stranded machines on the pre-0.2.0 `--minimized` job for months). The GUI is a normal single-instance window (closing it quits only the GUI). Verify on Windows:
-  close the GUI → tray icon stays; the tray's *Open Nullgate* / *Restart Nullgate daemon* / *Quit
-  Nullgate* all work; a notification click opens the window.
+  close the GUI → tray icon stays; the tray's *Open Gvan* / *Restart Gvan daemon* / *Quit
+  Gvan* all work; a notification click opens the window.
 - **The GUI updates widgets in place — never reintroduce full-page rebuilds.** The main page is a
   build-once tree (`MainPage`/`build_main_page` in `ipn-gui/src/main.rs`); `apply_status` diffs
   member rows by node id, restyles dots/subtitles on live widgets, and re-sorts a `gtk::ListBox`
@@ -390,8 +390,8 @@ added.
   generated color classes own it, and a `border: none` there would flatten every button.
 - **Native Linux packages (.deb/.rpm/AUR) are a second install *mode*, not just a second format.**
   They install to `/usr` and let the package manager own upgrades, so they ship **no update timer**,
-  and `nullgatectl` refuses `--install/--update/--uninstall` when `/usr/bin/nullgate-daemon` exists
-  without `/usr/local/bin/nullgate-daemon` (`pkg_managed`). They must **never coexist** with a
+  and `gvanctl` refuses `--install/--update/--uninstall` when `/usr/bin/gvan-daemon` exists
+  without `/usr/local/bin/gvan-daemon` (`pkg_managed`). They must **never coexist** with a
   tarball install: `/usr/local/bin` wins on `PATH` and `/etc/systemd/system` shadows the packaged
   unit, so the deb/rpm pre-install aborts and the AUR package warns. Three traps found in testing:
   (1) a replaced binary's `current_exe()` is `<path> (deleted)` on Linux, so every self-spawn in the
@@ -399,7 +399,7 @@ added.
   or open the window, and the tray vanished until next login; (2) the PKGBUILD needs
   `options=('!lto')`, because makepkg's GCC LTO turns `ring`'s C objects into bitcode that rustc's
   `lld` cannot link; (3) dpkg reports a reinstall after `apt remove` as an upgrade, so `postrm`
-  leaves `/var/lib/nullgate/.package-removed` for `postinst` to re-enable the service. Keep
+  leaves `/var/lib/gvan/.package-removed` for `postinst` to re-enable the service. Keep
   `nfpm.yaml` and the PKGBUILD's `package()` installing the same file set. The `.deb`/`.rpm` also
   add the apps.kznjk.com repository (`packaging/linux/repo/`), whose files must stay byte-identical
   to the host's `packages/static/` copies; the repositories are signed by their **own** key

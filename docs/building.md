@@ -43,7 +43,7 @@ cargo test -p ipn-core --test rotate_e2e   -- --ignored   # rotate locks out old
 ## Daemon logs & service recovery
 The privileged daemon writes its own rotating log plus a crash log, independent of the console
 (which a service manager discards). A panic hook records the panic message, source `file:line`,
-and a backtrace **synchronously** to `nullgate-daemon-crash.log` before the process can abort.
+and a backtrace **synchronously** to `gvan-daemon-crash.log` before the process can abort.
 
 Not every crash is a Rust `panic!`, though. A `0xc0000409` fastfail comes from `abort()` — a
 **stack overflow**, an **allocation failure**, or a native `abort()` — and deliberately bypasses
@@ -56,42 +56,42 @@ i.e. no console):
 - **Vectored exception handler** — logs the code + faulting address of first-chance hardware faults
   (access violation `0xc0000005`, stack overflow `0xc00000fd`) before they convert to an abort.
 - **WER LocalDumps** — the MSI registers a per-process minidump under
-  `HKLM\…\Windows Error Reporting\LocalDumps\nullgate-daemon.exe`, so even a bare fastfail (which
-  the in-process nets can't see) leaves a `.dmp` in `%ProgramData%\Nullgate\logs\dumps` to open with
-  WinDbg/`cdb` against the matching `nullgate_daemon.pdb`. Enable it on a machine that predates the
+  `HKLM\…\Windows Error Reporting\LocalDumps\gvan-daemon.exe`, so even a bare fastfail (which
+  the in-process nets can't see) leaves a `.dmp` in `%ProgramData%\Gvan\logs\dumps` to open with
+  WinDbg/`cdb` against the matching `gvan_daemon.pdb`. Enable it on a machine that predates the
   MSI change with an **elevated** PowerShell:
   ```powershell
-  $k='HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\nullgate-daemon.exe'
+  $k='HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\gvan-daemon.exe'
   New-Item $k -Force | Out-Null
-  New-ItemProperty $k DumpFolder 'C:\ProgramData\Nullgate\logs\dumps' -PropertyType ExpandString -Force | Out-Null
+  New-ItemProperty $k DumpFolder 'C:\ProgramData\Gvan\logs\dumps' -PropertyType ExpandString -Force | Out-Null
   New-ItemProperty $k DumpType 2 -PropertyType DWord -Force | Out-Null   # 2=full, 1=mini
   New-ItemProperty $k DumpCount 10 -PropertyType DWord -Force | Out-Null
   ```
 
-Log directory (override with `NULLGATE_LOG_DIR`; falls back to `<data-dir>/logs` when the
+Log directory (override with `GVAN_LOG_DIR`; falls back to `<data-dir>/logs` when the
 privileged path isn't writable, e.g. an unprivileged foreground run):
 
 | Platform | Directory | Rotating log | Crash log |
 |----------|-----------|--------------|-----------|
-| Windows  | `%ProgramData%\Nullgate\logs` | `nullgate-daemon.log.<date>` | `nullgate-daemon-crash.log` |
-| Linux    | `/var/log/nullgate`           | ″ (also in `journalctl -u nullgate-daemon`) | ″ |
-| macOS    | `/Library/Logs/Nullgate`      | ″ (launchd also writes `nullgate-daemon.log`) | ″ |
+| Windows  | `%ProgramData%\Gvan\logs` | `gvan-daemon.log.<date>` | `gvan-daemon-crash.log` |
+| Linux    | `/var/log/gvan`           | ″ (also in `journalctl -u gvan-daemon`) | ″ |
+| macOS    | `/Library/Logs/Gvan`      | ″ (launchd also writes `gvan-daemon.log`) | ″ |
 
 **Auto-restart.** Each platform restarts the daemon if it exits unexpectedly:
 - **Windows** — SCM failure actions (restart after 5s, 15s, then 60s; failure counter resets after
-  a day) set at install time by both `nullgate-daemon install` and the MSI (`util:ServiceConfig`).
-  To repair an older install that predates this, run **elevated**: `nullgate-daemon recover`
-  (or `sc.exe failure NullgateDaemon reset= 86400 actions= restart/5000/restart/15000/restart/60000`
-  then `sc.exe failureflag NullgateDaemon 1`).
+  a day) set at install time by both `gvan-daemon install` and the MSI (`util:ServiceConfig`).
+  To repair an older install that predates this, run **elevated**: `gvan-daemon recover`
+  (or `sc.exe failure GvanDaemon reset= 86400 actions= restart/5000/restart/15000/restart/60000`
+  then `sc.exe failureflag GvanDaemon 1`).
 - **Linux** — `Restart=on-failure` with the systemd start-rate limit disabled so a crash-loop keeps
   recovering.
 - **macOS** — launchd `KeepAlive`.
 
 To verify the crash → crash-log → restart pipeline on a real install, set one of these for the
-daemon (then unset): `NULLGATE_PANIC_SELFTEST=1` (Rust panic → panic hook), or
-`NULLGATE_CRASH_SELFTEST=av|stackoverflow|abort` to exercise the non-panic nets — `av` (access
+daemon (then unset): `GVAN_PANIC_SELFTEST=1` (Rust panic → panic hook), or
+`GVAN_CRASH_SELFTEST=av|stackoverflow|abort` to exercise the non-panic nets — `av` (access
 violation → VEH), `stackoverflow` (→ VEH + reclaimed stderr), `abort` (bare fastfail → only the WER
-dump). `NULLGATE_FORCE_NO_CONSOLE=1` forces the service-mode capture path from a terminal.
+dump). `GVAN_FORCE_NO_CONSOLE=1` forces the service-mode capture path from a terminal.
 
 ## Android
 The Android app (`android/`, Kotlin/Compose over the `ipn-mobile` UniFFI facade) builds with the

@@ -9,15 +9,15 @@ run against the emulator. Built to reproduce the two production failure modes:
   endpoint probes at its *maximum* rate, so being dead is the expensive state).
 
 The harness needs **zero app changes**: reachability of the phone is judged
-from the desktop side (an isolated throwaway daemon + `nullgate-cli status`,
+from the desktop side (an isolated throwaway daemon + `gvan-cli status`,
 where "online" = a live QUIC connection — ground truth), and data usage comes
 from per-UID `dumpsys netstats` on the emulator. Raw dumps are saved alongside
 every parsed number so a week-long run can be re-analyzed without re-running.
 
 ## Isolation
 
-Nothing here touches a real Nullgate install. The soak daemon runs with its own
-`--socket` and `NULLGATE_DATA_DIR` under `target\soak\`, TUN disabled, secrets
+Nothing here touches a real Gvan install. The soak daemon runs with its own
+`--socket` and `GVAN_DATA_DIR` under `target\soak\`, TUN disabled, secrets
 file-backed, on a throwaway network named `soaknet` whose only members are the
 soak daemon (originator) and the emulator.
 

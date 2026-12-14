@@ -1,6 +1,6 @@
 # Security model
 
-This describes how Nullgate decides who is in a network and how access is taken away. It assumes the
+This describes how Gvan decides who is in a network and how access is taken away. It assumes the
 networking background in [architecture.md](architecture.md).
 
 ## Identities
@@ -19,7 +19,7 @@ networking background in [architecture.md](architecture.md).
    challenge bound to both NodeIds and fresh nonces — knowing the rendezvous alone isn't enough).
 2. Both sides derive an identical **emoji short-authentication-string (SAS)** from the session.
    The two humans compare it. This catches a wrong/MITM'd identity and is a friendly stand-in
-   for eyeballing a 64-character key. The GUI shows the emojis; text-only clients (`nullgate-cli`,
+   for eyeballing a 64-character key. The GUI shows the emojis; text-only clients (`gvan-cli`,
    over SSH) render the same code as the equivalent **words** — a terminal can't reliably display
    or compare the glyphs — so the comparison holds across a GUI ↔ CLI join.
 3. An existing member approves, which writes a signed `Add` for the joiner (web of trust). The
@@ -78,7 +78,7 @@ who can read it. Keystore-backing the tokens is possible future hardening. Relay
 **per-device** and never distributed through the roster, so adding a relay can't be used by one
 member to redirect another member's traffic.
 
-A token is never taken as a **command-line argument**: `nullgate-cli relay add <url>` prompts for it
+A token is never taken as a **command-line argument**: `gvan-cli relay add <url>` prompts for it
 with echo off (reading the terminal directly, or stdin when it is piped). argv is not private — any
 other user of the machine can read it out of `ps`, and the shell records the whole command line in
 its history file — which would leak the token to precisely the local readers the data dir's
@@ -120,7 +120,7 @@ that does not exist today — a plain local privilege-escalation primitive.
 So actions live in the user's own config directory (`actions.json`, next to the GUI's window-state
 file), writable only by the user whose GUI will run them, and never traverse the IPC boundary or the
 roster. A user editing that file can only cause their own session to run a command they themselves
-wrote — which they could already do without Nullgate.
+wrote — which they could already do without Gvan.
 
 Two supporting properties:
 - **No shell.** The command is split into argv and spawned directly (`std::process::Command`), never

@@ -1,10 +1,10 @@
 # Gdroid van
 
-Gdroid van adalah **fork penuh daripada [Nullgate](https://github.com/steeb-k/nullgate)** untuk Android. Projek ini dibawa dan dikembangkan oleh **Sham**, selaku owner server Discord community Nullgate.
+Gdroid van adalah **fork penuh daripada [Gvan](https://github.com/tagmansuperduperpower-collab/Gdroid-van)** untuk Android. Projek ini dibawa dan dikembangkan oleh **Sham**, selaku owner server Discord community Gvan.
 
 ## Tentang Gdroid van
 
-Gdroid van ialah port Android daripada Nullgate, sebuah rangkaian mesh peer-to-peer yang membolehkan peranti berhubung secara terus dengan sambungan terenkripsi. Versi Android menggunakan Kotlin, Jetpack Compose Material Design 3, Rust, UniFFI, dan Android VPN Service.
+Gdroid van ialah port Android daripada Gvan, sebuah rangkaian mesh peer-to-peer yang membolehkan peranti berhubung secara terus dengan sambungan terenkripsi. Versi Android menggunakan Kotlin, Jetpack Compose Material Design 3, Rust, UniFFI, dan Android VPN Service.
 
 > Projek ini masih dalam tahap pembangunan dan mungkin mempunyai bug. Ping, optimasi ping, serta animasi Jetpack Compose Material Design 3 yang dibuat khas untuk Gdroid van juga mungkin mempunyai masalah atau masih buggy.
 
@@ -78,4 +78,4 @@ Akhir sekali, ini dibuat oleh **Sham**. Mohon maaf jika terdapat sebarang masala
 
 ## Kredit dan lesen
 
-Gdroid van ialah fork daripada Nullgate dan mengekalkan asas rangkaian Rust, iroh, Android VPN, dan lesen GPL-3.0-or-later daripada projek asal. Sila lihat [LICENSE](LICENSE) dan dokumentasi dalam folder [`docs/`](docs/) untuk maklumat teknikal lanjut.
+Gdroid van ialah fork daripada Gvan dan mengekalkan asas rangkaian Rust, iroh, Android VPN, dan lesen GPL-3.0-or-later daripada projek asal. Sila lihat [LICENSE](LICENSE) dan dokumentasi dalam folder [`docs/`](docs/) untuk maklumat teknikal lanjut.

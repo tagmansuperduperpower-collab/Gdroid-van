@@ -5,10 +5,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "GTK4 desktop GUI for Nullgate (engine in-process)."
+description = "GTK4 desktop GUI for Gvan (engine in-process)."
 
 [[bin]]
-name = "nullgate"
+name = "gvan"
 path = "src/main.rs"
 
 [dependencies]

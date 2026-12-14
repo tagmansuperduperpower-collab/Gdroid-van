@@ -1,11 +1,11 @@
 #!/bin/sh
-# Nullgate native package: post-install. Shared by the .deb (postinst) and the
+# Gvan native package: post-install. Shared by the .deb (postinst) and the
 # .rpm (%post). Enables the daemon on a fresh install and restarts it on upgrade.
 set -e
 
 # The marker left by a .deb removal (see postremove.sh): dpkg reports a reinstall
 # after `apt remove` as an upgrade, but the removal disabled the service.
-REMOVED_MARKER=/var/lib/nullgate/.package-removed
+REMOVED_MARKER=/var/lib/gvan/.package-removed
 
 fresh=0
 case "${1:-}" in
@@ -24,7 +24,7 @@ esac
 # dnf and zypper this system has, unless one is already configured under that
 # name. An upgrade never re-adds it, so deleting it is a lasting opt-out (dpkg
 # gives the .deb's conffiles the same behaviour).
-REPO_DIR=/usr/share/nullgate/repo
+REPO_DIR=/usr/share/gvan/repo
 if [ "$fresh" = 1 ] && [ -d "$REPO_DIR" ]; then
   if [ -d /etc/yum.repos.d ] && [ ! -e /etc/yum.repos.d/kznjk.repo ]; then
     cp "$REPO_DIR/kznjk.repo" /etc/yum.repos.d/kznjk.repo
@@ -41,12 +41,12 @@ fi
 systemctl daemon-reload >/dev/null 2>&1 || true
 if [ "$fresh" = 1 ]; then
   # The daemon owns the virtual interface and must run for the app to do anything.
-  systemctl enable --now nullgate-daemon.service >/dev/null 2>&1 \
-    || echo "nullgate: could not start the daemon; run: sudo systemctl enable --now nullgate-daemon" >&2
+  systemctl enable --now gvan-daemon.service >/dev/null 2>&1 \
+    || echo "gvan: could not start the daemon; run: sudo systemctl enable --now gvan-daemon" >&2
 else
   # Respect a service the user stopped or disabled; restart only if it is running.
   # The tray agent notices the daemon's new version and relaunches itself.
-  systemctl try-restart nullgate-daemon.service >/dev/null 2>&1 || true
+  systemctl try-restart gvan-daemon.service >/dev/null 2>&1 || true
 fi
 
 exit 0

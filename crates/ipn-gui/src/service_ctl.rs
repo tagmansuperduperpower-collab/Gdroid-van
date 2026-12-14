@@ -1,4 +1,4 @@
-//! Launching the privileged Nullgate service from the unprivileged GUI.
+//! Launching the privileged Gvan service from the unprivileged GUI.
 //!
 //! Normally the daemon is installed once (elevated) and auto-starts forever, so
 //! the GUI never needs privilege. But when the service is stopped or degraded the
@@ -12,7 +12,7 @@
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use std::process::Command;
 
-/// (Re)start the privileged Nullgate service via the OS graphical elevation
+/// (Re)start the privileged Gvan service via the OS graphical elevation
 /// prompt. Blocks until the prompt is dismissed. `Err` carries a user-facing
 /// message (cancelled prompt, missing elevation tool, or a failed start).
 pub fn restart_daemon_service() -> Result<(), String> {
@@ -20,7 +20,7 @@ pub fn restart_daemon_service() -> Result<(), String> {
     {
         // No PowerShell: elevate the (code-signed) daemon binary directly with the
         // Win32 "runas" verb and run its `restart` subcommand, waiting for the exit
-        // code. The signed exe means the UAC dialog shows the Nullgate publisher.
+        // code. The signed exe means the UAC dialog shows the Gvan publisher.
         win::elevated_daemon_restart()
     }
 
@@ -28,7 +28,7 @@ pub fn restart_daemon_service() -> Result<(), String> {
     {
         // pkexec pops the desktop's polkit password dialog, then runs systemctl as root.
         match Command::new("pkexec")
-            .args(["systemctl", "restart", "nullgate-daemon.service"])
+            .args(["systemctl", "restart", "gvan-daemon.service"])
             .output()
         {
             Ok(out) if out.status.success() => Ok(()),
@@ -37,7 +37,7 @@ pub fn restart_daemon_service() -> Result<(), String> {
                 "The service couldn't be started (authorization cancelled or the unit is missing).",
             )),
             // pkexec absent → no graphical elevation available; point at the CLI path.
-            Err(_) => Err("Couldn't find pkexec. Start it manually: sudo systemctl restart nullgate-daemon".into()),
+            Err(_) => Err("Couldn't find pkexec. Start it manually: sudo systemctl restart gvan-daemon".into()),
         }
     }
 
@@ -48,7 +48,7 @@ pub fn restart_daemon_service() -> Result<(), String> {
         run(
             Command::new("osascript").args([
                 "-e",
-                "do shell script \"launchctl kickstart -k system/io.github.steeb_k.Nullgate.daemon\" \
+                "do shell script \"launchctl kickstart -k system/io.github.sham.Gvan.daemon\" \
                  with administrator privileges",
             ]),
             "Elevation was cancelled, or the service couldn't start.",
@@ -85,7 +85,7 @@ fn status_error(out: &std::process::Output, friendly: &str) -> String {
     }
 }
 
-/// Windows: UAC-elevate our own `nullgate-daemon.exe restart` (no PowerShell, no
+/// Windows: UAC-elevate our own `gvan-daemon.exe restart` (no PowerShell, no
 /// `sc.exe`) via `ShellExecuteExW`'s "runas" verb, then wait for its exit code.
 #[cfg(windows)]
 mod win {
@@ -107,11 +107,11 @@ mod win {
         let exe = std::env::current_exe()
             .map_err(|e| format!("can't locate this program: {e}"))?;
         let dir = exe.parent().ok_or("this program has no parent directory")?;
-        let daemon = dir.join("nullgate-daemon.exe");
+        let daemon = dir.join("gvan-daemon.exe");
         if daemon.exists() {
             Ok(daemon)
         } else {
-            Err("Couldn't find nullgate-daemon.exe next to the app.".into())
+            Err("Couldn't find gvan-daemon.exe next to the app.".into())
         }
     }
 

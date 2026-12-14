@@ -1,4 +1,4 @@
-//! Nullgate mobile facade.
+//! Gvan mobile facade.
 //!
 //! This crate is the Android equivalent of `ipn-daemon`: it owns a tokio runtime
 //! and a single [`ipn_core::Engine`], and exposes a flat, UniFFI-friendly API the
@@ -35,20 +35,20 @@ uniffi::setup_scaffolding!();
 /// side.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 #[uniffi(flat_error)]
-pub enum NullgateError {
+pub enum GvanError {
     #[error("{0}")]
     Engine(String),
 }
 
-impl From<anyhow::Error> for NullgateError {
+impl From<anyhow::Error> for GvanError {
     fn from(e: anyhow::Error) -> Self {
         // `{:#}` includes the full anyhow context chain, matching the daemon's
         // diagnostics.
-        NullgateError::Engine(format!("{e:#}"))
+        GvanError::Engine(format!("{e:#}"))
     }
 }
 
-type Result<T> = std::result::Result<T, NullgateError>;
+type Result<T> = std::result::Result<T, GvanError>;
 
 // ---------------------------------------------------------------------------
 // Records — mirror ipn-core's display DTOs 1:1 (UniFFI can't reuse the external
@@ -333,7 +333,7 @@ impl MobileEngine {
             .worker_threads(2)
             .enable_all()
             .build()
-            .map_err(|e| NullgateError::Engine(format!("create runtime: {e}")))?;
+            .map_err(|e| GvanError::Engine(format!("create runtime: {e}")))?;
         let engine = rt.block_on(async { Engine::start(&data_dir).await })?;
 
         let inner = Arc::new(Inner { engine, listener });
@@ -610,7 +610,7 @@ impl MobileEngine {
         #[cfg(not(target_os = "android"))]
         {
             let _ = fd;
-            Err(NullgateError::Engine(
+            Err(GvanError::Engine(
                 "attach_tun is only available on Android".into(),
             ))
         }
@@ -735,7 +735,7 @@ fn init_android_logging() {
                 tracing_subscriber::EnvFilter::try_from_default_env()
                     .unwrap_or_else(|_| "ipn_mobile=info,ipn_core=info".into()),
             )
-            .with(paranoid_android::layer("nullgate"))
+            .with(paranoid_android::layer("gvan"))
             .try_init();
     });
 }
@@ -755,11 +755,11 @@ fn init_android_logging() {}
 /// The Kotlin `RustlsSetup` object declares this as an `external fun` and calls it
 /// once in `Application.onCreate`, before the engine starts.
 ///
-/// Symbol name maps to `io.github.steeb_k.nullgate.RustlsSetup` (the `_1` escapes
-/// the underscore in `steeb_k`, per JNI name mangling).
+/// Symbol name maps to `io.github.sham.gvan.RustlsSetup` (the `_1` escapes
+/// the underscore in `sham`, per JNI name mangling).
 #[cfg(target_os = "android")]
 #[no_mangle]
-pub extern "system" fn Java_io_github_steeb_1k_nullgate_RustlsSetup_initRustlsPlatformVerifier<
+pub extern "system" fn Java_io_github_sham_gvan_RustlsSetup_initRustlsPlatformVerifier<
     'caller,
 >(
     mut env: jni::EnvUnowned<'caller>,

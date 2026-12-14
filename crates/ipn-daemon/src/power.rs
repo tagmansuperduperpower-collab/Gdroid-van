@@ -28,10 +28,10 @@ use ipn_core::Engine;
 mod macos;
 
 /// Start watching for system sleep/wake, if this platform has a backend. Set
-/// `NULLGATE_DISABLE_POWER_EVENTS=1` to opt out and keep the old behavior.
+/// `GVAN_DISABLE_POWER_EVENTS=1` to opt out and keep the old behavior.
 pub fn spawn(engine: Engine) {
-    if std::env::var_os("NULLGATE_DISABLE_POWER_EVENTS").is_some() {
-        tracing::info!("power: sleep/wake handling disabled (NULLGATE_DISABLE_POWER_EVENTS)");
+    if std::env::var_os("GVAN_DISABLE_POWER_EVENTS").is_some() {
+        tracing::info!("power: sleep/wake handling disabled (GVAN_DISABLE_POWER_EVENTS)");
         return;
     }
     #[cfg(target_os = "macos")]

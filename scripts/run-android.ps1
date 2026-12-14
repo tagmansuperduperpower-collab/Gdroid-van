@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build, install, and launch the Nullgate Android app on an emulator or USB device.
+  Build, install, and launch the Gvan Android app on an emulator or USB device.
 
   Self-checks the Android dev environment (JDK 17, Android SDK/NDK, cargo-ndk, Rust
   targets, Smart App Control) and refers to docs/android-packaging.md if anything's
@@ -26,7 +26,7 @@ param(
 $ErrorActionPreference = "Stop"
 $root   = Split-Path -Parent $PSScriptRoot
 $DocRef = "-> See docs/android-packaging.md for setup."
-$Pkg    = "io.github.steeb_k.nullgate"
+$Pkg    = "io.github.sham.gvan"
 $Act    = "$Pkg/.MainActivity"
 
 function Fail($m) { Write-Host "ERROR: $m" -ForegroundColor Red; Write-Host $DocRef -ForegroundColor Yellow; exit 1 }
@@ -81,13 +81,13 @@ try {
         if ($LASTEXITCODE -ne 0) { Warn "Emulator HW acceleration (WHPX) unavailable — boot will be slow. Enable 'Windows Hypervisor Platform'." }
         $running = (& $adb devices) | Select-String -Pattern "^emulator-\d+\s+device"
         if (-not $running) {
-            Step "Booting emulator '$Avd' (console output -> %TEMP%\nullgate-emulator-*.log)"
+            Step "Booting emulator '$Avd' (console output -> %TEMP%\gvan-emulator-*.log)"
             # Redirected: the emulator spews INFO lines forever, and when this script
             # runs inside another one (scripts\soak\setup-soak.ps1) that spam buried
             # the parent's interactive prompts.
             Start-Process $emu -ArgumentList "-avd",$Avd,"-no-snapshot-load","-no-boot-anim" `
-                -RedirectStandardOutput (Join-Path $env:TEMP "nullgate-emulator-out.log") `
-                -RedirectStandardError (Join-Path $env:TEMP "nullgate-emulator-err.log")
+                -RedirectStandardOutput (Join-Path $env:TEMP "gvan-emulator-out.log") `
+                -RedirectStandardError (Join-Path $env:TEMP "gvan-emulator-err.log")
         } else { Step "Emulator already running" }
     } else {
         $devs = (& $adb devices) | Select-String -Pattern "\sdevice$"

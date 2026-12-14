@@ -72,8 +72,8 @@ async fn create_join_and_see_each_other() {
         .with_env_filter("ipn_core=debug,iroh=warn")
         .try_init();
     // Don't create real TUN adapters during the test.
-    std::env::set_var("NULLGATE_DISABLE_TUN", "1");
-    std::env::set_var("NULLGATE_SECRETS_FILE_ONLY", "1");
+    std::env::set_var("GVAN_DISABLE_TUN", "1");
+    std::env::set_var("GVAN_SECRETS_FILE_ONLY", "1");
     let a = Engine::start(scratch("a")).await.unwrap();
     let b = Engine::start(scratch("b")).await.unwrap();
 
@@ -187,8 +187,8 @@ async fn create_join_and_see_each_other() {
 #[tokio::test]
 #[ignore = "opens real iroh endpoints; run with --ignored"]
 async fn network_changed_keeps_the_mesh_connected() {
-    std::env::set_var("NULLGATE_DISABLE_TUN", "1");
-    std::env::set_var("NULLGATE_SECRETS_FILE_ONLY", "1");
+    std::env::set_var("GVAN_DISABLE_TUN", "1");
+    std::env::set_var("GVAN_SECRETS_FILE_ONLY", "1");
 
     let (a, b) = connected_pair("netchg").await;
     let b_id = b.self_node_id_hex();
@@ -223,8 +223,8 @@ async fn network_changed_keeps_the_mesh_connected() {
 #[ignore = "opens real iroh endpoints; run with --ignored"]
 async fn health_check_rebuilds_and_reconnects() {
     use ipn_core::engine::HealthAction;
-    std::env::set_var("NULLGATE_DISABLE_TUN", "1");
-    std::env::set_var("NULLGATE_SECRETS_FILE_ONLY", "1");
+    std::env::set_var("GVAN_DISABLE_TUN", "1");
+    std::env::set_var("GVAN_SECRETS_FILE_ONLY", "1");
 
     let (a, b) = connected_pair("health").await;
     let a_id = a.self_node_id_hex();
@@ -282,8 +282,8 @@ async fn health_check_rebuilds_and_reconnects() {
 #[tokio::test]
 #[ignore = "opens real iroh endpoints; run with --ignored"]
 async fn background_pace_still_evicts_removed_device_promptly() {
-    std::env::set_var("NULLGATE_DISABLE_TUN", "1");
-    std::env::set_var("NULLGATE_SECRETS_FILE_ONLY", "1");
+    std::env::set_var("GVAN_DISABLE_TUN", "1");
+    std::env::set_var("GVAN_SECRETS_FILE_ONLY", "1");
 
     let (a, b) = connected_pair("bgpace").await;
     let b_id = b.self_node_id_hex();
@@ -321,8 +321,8 @@ async fn background_pace_still_evicts_removed_device_promptly() {
 #[ignore = "opens real iroh endpoints; run with --ignored"]
 async fn relay_token_change_rebinds_and_reconnects() {
     use ipn_core::relays::{RelayApply, RelayPolicy, RelayServer, RelaySettings};
-    std::env::set_var("NULLGATE_DISABLE_TUN", "1");
-    std::env::set_var("NULLGATE_SECRETS_FILE_ONLY", "1");
+    std::env::set_var("GVAN_DISABLE_TUN", "1");
+    std::env::set_var("GVAN_SECRETS_FILE_ONLY", "1");
 
     let (a, b) = connected_pair("relaytok").await;
     let a_id = a.self_node_id_hex();

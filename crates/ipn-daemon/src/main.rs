@@ -1,4 +1,4 @@
-//! The Nullgate daemon: runs the engine (iroh node + roster + mesh + presence + TUN)
+//! The Gvan daemon: runs the engine (iroh node + roster + mesh + presence + TUN)
 //! and serves the unprivileged GUI over a local IPC socket. This is the only
 //! component that needs privilege (to create the TUN); the GUI never does.
 //!
@@ -26,7 +26,7 @@ mod service;
 mod watchdog;
 
 #[derive(Parser)]
-#[command(name = "nullgate-daemon", about = "Privileged Nullgate daemon (owns TUN + iroh node)", version)]
+#[command(name = "gvan-daemon", about = "Privileged Gvan daemon (owns TUN + iroh node)", version)]
 struct Cli {
     /// Override the data directory (node key, network config, docs).
     #[arg(long)]
@@ -55,7 +55,7 @@ enum Cmd {
     #[cfg(windows)]
     Stop,
     /// Stop then start the installed Windows service (used by the app's elevated
-    /// "Restart Nullgate daemon" action, so no PowerShell is involved).
+    /// "Restart Gvan daemon" action, so no PowerShell is involved).
     #[cfg(windows)]
     Restart,
     /// (Re)configure auto-restart recovery on the installed Windows service.
@@ -95,12 +95,12 @@ fn crash_selftest(kind: &str) -> ! {
 }
 
 pub(crate) fn default_data_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("NULLGATE_DATA_DIR") {
+    if let Some(d) = std::env::var_os("GVAN_DATA_DIR") {
         return PathBuf::from(d);
     }
-    directories::ProjectDirs::from("io.github", "steeb_k", "Nullgate")
+    directories::ProjectDirs::from("io.github", "sham", "Gvan")
         .map(|d| d.data_dir().to_path_buf())
-        .unwrap_or_else(|| std::env::temp_dir().join("nullgate"))
+        .unwrap_or_else(|| std::env::temp_dir().join("gvan"))
 }
 
 fn data_dir(cli: &Cli) -> PathBuf {
@@ -117,7 +117,7 @@ fn main() -> Result<()> {
     let dd = data_dir(&cli);
     let (_log_guard, log_dir) = logging::init(&dd);
     tracing::info!(
-        "nullgate-daemon {} starting (pid {}); logs -> {}",
+        "gvan-daemon {} starting (pid {}); logs -> {}",
         env!("CARGO_PKG_VERSION"),
         std::process::id(),
         log_dir.display()
@@ -125,12 +125,12 @@ fn main() -> Result<()> {
 
     // Opt-in self-tests for the crash → crash-log → auto-restart pipeline. Off by
     // default; handy for confirming service recovery + capture on a real install.
-    if std::env::var_os("NULLGATE_PANIC_SELFTEST").is_some() {
-        panic!("NULLGATE_PANIC_SELFTEST: forced panic to exercise crash logging + recovery");
+    if std::env::var_os("GVAN_PANIC_SELFTEST").is_some() {
+        panic!("GVAN_PANIC_SELFTEST: forced panic to exercise crash logging + recovery");
     }
     // Non-panic abort classes the panic hook can't see (this is what the real
-    // 0xc0000409 crash appears to be): NULLGATE_CRASH_SELFTEST=av|stackoverflow|abort.
-    if let Some(kind) = std::env::var_os("NULLGATE_CRASH_SELFTEST") {
+    // 0xc0000409 crash appears to be): GVAN_CRASH_SELFTEST=av|stackoverflow|abort.
+    if let Some(kind) = std::env::var_os("GVAN_CRASH_SELFTEST") {
         crash_selftest(&kind.to_string_lossy());
     }
 

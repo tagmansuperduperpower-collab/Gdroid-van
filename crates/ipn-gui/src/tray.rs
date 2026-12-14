@@ -1,5 +1,5 @@
 //! System tray integration for the **tray agent** (`--agent`). Three fixed actions:
-//! **Open Nullgate**, **Restart Nullgate daemon**, and **Quit Nullgate** — plus a
+//! **Open Gvan**, **Restart Gvan daemon**, and **Quit Gvan** — plus a
 //! dynamic section above them holding one entry per device that has an optional
 //! action configured (see `actions.rs`).
 //!
@@ -33,7 +33,7 @@ pub struct TrayItem {
 pub struct TrayActions {
     /// Open (or focus) the GUI window. Also fired by clicking the tray icon.
     pub open: async_channel::Sender<()>,
-    /// (Re)start the privileged Nullgate daemon (elevates on the agent side).
+    /// (Re)start the privileged Gvan daemon (elevates on the agent side).
     pub restart_daemon: async_channel::Sender<()>,
     /// Disconnect from the network and quit the agent.
     pub quit: async_channel::Sender<()>,
@@ -44,7 +44,7 @@ pub struct TrayActions {
 // Tray icon (the only one): the "gate" mark, used as-is on every theme. The 64px
 // source is scaled down at runtime to whatever each platform's tray wants.
 const TRAY_PNG: &[u8] =
-    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../img/nullgate-tray-icon-64.png"));
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../img/gvan-tray-icon-64.png"));
 
 #[cfg(any(windows, target_os = "macos"))]
 pub fn install(actions: TrayActions, items_rx: async_channel::Receiver<Vec<TrayItem>>) {
@@ -81,9 +81,9 @@ pub fn install(actions: TrayActions, items_rx: async_channel::Receiver<Vec<TrayI
         if !items.is_empty() {
             let _ = menu.append(&PredefinedMenuItem::separator());
         }
-        let open = MenuItem::new("Open Nullgate", true, None);
-        let restart = MenuItem::new("Restart Nullgate daemon", true, None);
-        let quit = MenuItem::new("Quit Nullgate", true, None);
+        let open = MenuItem::new("Open Gvan", true, None);
+        let restart = MenuItem::new("Restart Gvan daemon", true, None);
+        let quit = MenuItem::new("Quit Gvan", true, None);
         let _ = menu.append(&open);
         let _ = menu.append(&restart);
         let _ = menu.append(&PredefinedMenuItem::separator());
@@ -98,7 +98,7 @@ pub fn install(actions: TrayActions, items_rx: async_channel::Receiver<Vec<TrayI
     }
 
     let (menu, mut ids) = build_menu(&[]);
-    let mut builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("Nullgate");
+    let mut builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("Gvan");
     if let Some(icon) = load_tray_icon() {
         builder = builder.with_icon(icon);
     }
@@ -244,10 +244,10 @@ mod linux {
 
     impl ksni::Tray for IpnTray {
         fn id(&self) -> String {
-            "io.github.steeb_k.Nullgate".into()
+            "io.github.sham.Gvan".into()
         }
         fn title(&self) -> String {
-            "Nullgate".into()
+            "Gvan".into()
         }
         fn category(&self) -> ksni::Category {
             ksni::Category::ApplicationStatus
@@ -285,7 +285,7 @@ mod linux {
             }
             out.push(
                 StandardItem {
-                    label: "Open Nullgate".into(),
+                    label: "Open Gvan".into(),
                     activate: Box::new(|t: &mut Self| {
                         let _ = t.tx.try_send(TrayCmd::Open);
                     }),
@@ -295,7 +295,7 @@ mod linux {
             );
             out.push(
                 StandardItem {
-                    label: "Restart Nullgate daemon".into(),
+                    label: "Restart Gvan daemon".into(),
                     activate: Box::new(|t: &mut Self| {
                         let _ = t.tx.try_send(TrayCmd::RestartDaemon);
                     }),
@@ -306,7 +306,7 @@ mod linux {
             out.push(MenuItem::Separator);
             out.push(
                 StandardItem {
-                    label: "Quit Nullgate".into(),
+                    label: "Quit Gvan".into(),
                     activate: Box::new(|t: &mut Self| {
                         let _ = t.tx.try_send(TrayCmd::Quit);
                     }),

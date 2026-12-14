@@ -1,6 +1,6 @@
 # Android packaging & build
 
-Nullgate's Android app lives in `android/` (a standard Gradle/Android Studio project) and wraps
+Gvan's Android app lives in `android/` (a standard Gradle/Android Studio project) and wraps
 the Rust engine through the `ipn-mobile` UniFFI facade. It runs `ipn-core` **in-process** inside a
 foreground service — there is no separate daemon on Android — and routes packets through Android's
 `VpnService`.
@@ -57,8 +57,8 @@ Or directly with Gradle:
 cd android
 ./gradlew :app:assembleDebug      # first build cross-compiles 3 ABIs (~10 min)
 adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n io.github.steeb_k.nullgate/.MainActivity
-adb logcat -s nullgate            # engine logs (tracing -> Logcat)
+adb shell am start -n io.github.sham.gvan/.MainActivity
+adb logcat -s gvan            # engine logs (tracing -> Logcat)
 ```
 
 The Gradle `preBuild` runs three Rust tasks: `cargoNdkBuild` (per-ABI `libipn_mobile.so` into
@@ -77,7 +77,7 @@ gitignored — regenerated every build.
 - Release signing reads `android/keystore.properties` (gitignored — **never commit; a lost signing
   key permanently blocks in-place updates**). Without it, release builds are produced unsigned
   (won't install); debug builds are unaffected. The signed release APK is published as a GitHub
-  release asset (`nullgate-<ver>-android.apk`) and users can auto-update via **Obtainium** — this is
+  release asset (`gvan-<ver>-android.apk`) and users can auto-update via **Obtainium** — this is
   why the keystore must stay constant across releases. See the "Android APK & Obtainium" section in
   [releasing.md](releasing.md).
 - `minSdk 26`, `targetSdk 35`, `compileSdk 35`. No file-storage permissions; the only runtime

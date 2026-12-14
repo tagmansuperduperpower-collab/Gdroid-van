@@ -121,7 +121,7 @@ pub(crate) fn spawn(handler: Arc<PowerHandler>) {
         runtime: tokio::runtime::Handle::current(),
     });
     if let Err(e) = std::thread::Builder::new()
-        .name("nullgate-power".into())
+        .name("gvan-power".into())
         .spawn(move || run(ctx))
     {
         tracing::warn!("power: could not start the sleep/wake thread: {e}");
@@ -133,7 +133,7 @@ fn run(ctx: Box<Ctx>) {
     // released once), a valid stack slot, or `ctx` leaked deliberately to outlive
     // the run loop. `CFRunLoopRun` never returns, so nothing here is reachable twice.
     unsafe {
-        let name = CFStringCreateWithCString(ptr::null(), c"Nullgate".as_ptr(), kCFStringEncodingUTF8);
+        let name = CFStringCreateWithCString(ptr::null(), c"Gvan".as_ptr(), kCFStringEncodingUTF8);
         let mut conn: IOPMConnection = ptr::null_mut();
         let rc = IOPMConnectionCreate(name, INTERESTS, &mut conn);
         CFRelease(name as CFTypeRef);

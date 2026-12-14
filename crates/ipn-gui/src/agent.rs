@@ -1,4 +1,4 @@
-//! The headless **tray agent** (`nullgate --agent`): a lightweight, user-session
+//! The headless **tray agent** (`gvan --agent`): a lightweight, user-session
 //! companion to the privileged daemon. It owns the system tray icon and all
 //! desktop notifications, and it launches the GUI on demand.
 //!
@@ -12,8 +12,8 @@
 //! It builds no window; `hold()` keeps the GApplication running with zero windows.
 //! Its application id differs from the GUI's so both can be primary GApplications
 //! at once (the agent autostarts at login; the GUI is launched on demand). The
-//! tray's three actions: **Open Nullgate** (launch the GUI), **Restart Nullgate
-//! daemon** (elevate + bounce the service), **Quit Nullgate** (disconnect, then
+//! tray's three actions: **Open Gvan** (launch the GUI), **Restart Gvan
+//! daemon** (elevate + bounce the service), **Quit Gvan** (disconnect, then
 //! quit the agent).
 
 use std::cell::{Cell, RefCell};
@@ -34,7 +34,7 @@ use crate::tray::{self, TrayActions, TrayItem};
 
 /// The agent's GApplication id — distinct from the GUI's [`crate::APP_ID`] so the
 /// two can both be primary instances (autostarted agent + on-demand GUI).
-const AGENT_APP_ID: &str = "io.github.steeb_k.Nullgate.Agent";
+const AGENT_APP_ID: &str = "io.github.sham.Gvan.Agent";
 
 /// Messages from the IO side to the tray/notification side (GTK main thread).
 enum AgentMsg {
@@ -80,7 +80,7 @@ fn acquire_single_instance_lock() -> bool {
     crate::windows_single_instance::claim_agent_slot()
 }
 
-/// Run the tray agent to completion. Returns when "Quit Nullgate" is chosen.
+/// Run the tray agent to completion. Returns when "Quit Gvan" is chosen.
 pub fn run(socket: PathBuf) -> glib::ExitCode {
     #[cfg(any(target_os = "macos", windows))]
     if !acquire_single_instance_lock() {
@@ -97,9 +97,9 @@ pub fn run(socket: PathBuf) -> glib::ExitCode {
     });
     let handle = handle_rx.recv().expect("runtime handle");
 
-    // Brand the process (notification app-name, taskbar identity) as "Nullgate".
-    glib::set_prgname(Some("Nullgate"));
-    glib::set_application_name("Nullgate");
+    // Brand the process (notification app-name, taskbar identity) as "Gvan".
+    glib::set_prgname(Some("Gvan"));
+    glib::set_application_name("Gvan");
 
     let app = adw::Application::builder().application_id(AGENT_APP_ID).build();
     // The icon theme (used for notification icons) is registered under APP_ID.
@@ -118,13 +118,13 @@ pub fn run(socket: PathBuf) -> glib::ExitCode {
 fn build_agent(app: &adw::Application, handle: Handle, socket: PathBuf) {
     // No window: hold the application so it keeps running with zero windows. The
     // guard releases on drop, so keep it alive for the whole process — `app.quit()`
-    // (from "Quit Nullgate") still terminates regardless of the outstanding hold.
+    // (from "Quit Gvan") still terminates regardless of the outstanding hold.
     std::mem::forget(app.hold());
     crate::install_app_icon();
     #[cfg(windows)]
     notify::init_windows_app_id();
 
-    // Action targeted by a notification's default click + "Open Nullgate" button
+    // Action targeted by a notification's default click + "Open Gvan" button
     // (Linux/macOS). On Windows the toast opens the GUI from its own callback.
     {
         let action = gtk::gio::SimpleAction::new(OPEN_GUI_ACTION, None);
@@ -219,14 +219,14 @@ fn build_agent(app: &adw::Application, handle: Handle, socket: PathBuf) {
         });
     }
 
-    // Open Nullgate → launch (or focus) the GUI window.
+    // Open Gvan → launch (or focus) the GUI window.
     glib::spawn_future_local(async move {
         while open_rx.recv().await.is_ok() {
             crate::launch_gui();
         }
     });
 
-    // Restart Nullgate daemon → run the elevated restart off the GTK thread; on
+    // Restart Gvan daemon → run the elevated restart off the GTK thread; on
     // failure, surface a desktop notification (the agent has no toast overlay).
     {
         let handle = handle.clone();
@@ -241,13 +241,13 @@ fn build_agent(app: &adw::Application, handle: Handle, socket: PathBuf) {
                     let _ = res_tx.send(r).await;
                 });
                 if let Ok(Err(e)) = res_rx.recv().await {
-                    notify::notify(&app, "Couldn't restart the Nullgate daemon", Some(&e));
+                    notify::notify(&app, "Couldn't restart the Gvan daemon", Some(&e));
                 }
             }
         });
     }
 
-    // Quit Nullgate → disconnect from the network, then quit the agent. The daemon
+    // Quit Gvan → disconnect from the network, then quit the agent. The daemon
     // service keeps running; only this user-session process exits.
     {
         let app = app.clone();
@@ -305,7 +305,7 @@ fn build_agent(app: &adw::Application, handle: Handle, socket: PathBuf) {
                         notify::notify(
                             &app,
                             &format!("“{hostname}” wants to join"),
-                            Some("Open Nullgate to approve or deny."),
+                            Some("Open Gvan to approve or deny."),
                         );
                     }
                     AgentMsg::UpdateApplied => {
@@ -324,7 +324,7 @@ fn build_agent(app: &adw::Application, handle: Handle, socket: PathBuf) {
 }
 
 /// The tray's per-device section: one entry per member that has an action, read as
-/// "workshop-pc (RDP)". Offline members keep their entry — Nullgate can't know
+/// "workshop-pc (RDP)". Offline members keep their entry — Gvan can't know
 /// whether a given command needs the peer up (a wake-on-LAN certainly doesn't).
 ///
 /// Ordered by the text itself so the menu doesn't reshuffle under the cursor when a

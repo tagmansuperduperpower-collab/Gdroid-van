@@ -8,10 +8,10 @@
 //! **synchronously** to a crash log before the process aborts (the async,
 //! non-blocking tracing writer can lose its buffer when the process fastfails).
 //!
-//! Layout (override the directory with `NULLGATE_LOG_DIR`):
-//!   * Windows: `%ProgramData%\Nullgate\logs`
-//!   * Linux:   `/var/log/nullgate`
-//!   * macOS:   `/Library/Logs/Nullgate`
+//! Layout (override the directory with `GVAN_LOG_DIR`):
+//!   * Windows: `%ProgramData%\Gvan\logs`
+//!   * Linux:   `/var/log/gvan`
+//!   * macOS:   `/Library/Logs/Gvan`
 //!
 //! Falls back to `<data_dir>/logs` and finally the temp dir if the preferred
 //! location can't be created (e.g. an unprivileged foreground dev run).
@@ -25,12 +25,12 @@ use tracing_subscriber::prelude::*;
 use tracing_subscriber::{fmt, EnvFilter};
 
 /// Base name of the rolling daily log and the synchronous crash log.
-const LOG_STEM: &str = "nullgate-daemon";
-const CRASH_LOG: &str = "nullgate-daemon-crash.log";
+const LOG_STEM: &str = "gvan-daemon";
+const CRASH_LOG: &str = "gvan-daemon-crash.log";
 
 /// The preferred, privileged-writable log directory for this platform.
 fn preferred_log_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("NULLGATE_LOG_DIR") {
+    if let Some(dir) = std::env::var_os("GVAN_LOG_DIR") {
         return PathBuf::from(dir);
     }
     #[cfg(windows)]
@@ -38,15 +38,15 @@ fn preferred_log_dir() -> PathBuf {
         let base = std::env::var_os("ProgramData")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
-        base.join("Nullgate").join("logs")
+        base.join("Gvan").join("logs")
     }
     #[cfg(target_os = "macos")]
     {
-        PathBuf::from("/Library/Logs/Nullgate")
+        PathBuf::from("/Library/Logs/Gvan")
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        PathBuf::from("/var/log/nullgate")
+        PathBuf::from("/var/log/gvan")
     }
 }
 
@@ -57,7 +57,7 @@ fn resolve_log_dir(data_dir: &Path) -> PathBuf {
     let candidates = [
         preferred_log_dir(),
         data_dir.join("logs"),
-        std::env::temp_dir().join("nullgate").join("logs"),
+        std::env::temp_dir().join("gvan").join("logs"),
     ];
     for dir in candidates.iter() {
         if fs::create_dir_all(dir).is_ok() && is_writable(dir) {
@@ -72,13 +72,13 @@ fn resolve_log_dir(data_dir: &Path) -> PathBuf {
 ///
 /// `create_dir_all` returns `Ok` for a directory that already exists, whatever
 /// its permissions — so on a machine where the privileged log dir exists but is
-/// root-owned (`/var/log/nullgate`), an unprivileged daemon used to *select* it
+/// root-owned (`/var/log/gvan`), an unprivileged daemon used to *select* it
 /// and then panic inside `tracing_appender` ("initializing rolling file appender
 /// failed: PermissionDenied") instead of falling back. Probing with a real file
 /// is the only honest test; a metadata/permissions check wouldn't account for
 /// ACLs, SELinux, or a read-only mount.
 fn is_writable(dir: &Path) -> bool {
-    let probe = dir.join(format!(".nullgate-write-probe-{}", std::process::id()));
+    let probe = dir.join(format!(".gvan-write-probe-{}", std::process::id()));
     match OpenOptions::new().create(true).append(true).open(&probe) {
         Ok(_) => {
             let _ = fs::remove_file(&probe);
@@ -140,7 +140,7 @@ pub fn init(data_dir: &Path) -> (WorkerGuard, PathBuf) {
 fn has_console() -> bool {
     // Test hook: pretend we're a service (no console) so the crash-capture path
     // can be exercised from a terminal.
-    if std::env::var_os("NULLGATE_FORCE_NO_CONSOLE").is_some() {
+    if std::env::var_os("GVAN_FORCE_NO_CONSOLE").is_some() {
         return false;
     }
     #[cfg(windows)]

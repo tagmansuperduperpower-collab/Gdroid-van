@@ -10,7 +10,7 @@ use ipn_ipc::transport::{self, oneshot_request, read_frame, write_frame};
 use ipn_ipc::{Frame, IpcEvent, IpcRequest, IpcResponse, Message};
 
 #[derive(Parser)]
-#[command(name = "nullgate-cli", about = "Control the Nullgate daemon", version)]
+#[command(name = "gvan-cli", about = "Control the Gvan daemon", version)]
 struct Cli {
     #[arg(long)]
     socket: Option<PathBuf>,
@@ -493,8 +493,8 @@ async fn cmd_watch(socket: &Path) -> Result<()> {
                 let short = &node_id[..16.min(node_id.len())];
                 println!("\nJoin request from \"{hostname}\" ({short}…)");
                 print_sas("Approve only if these words match the joining device's screen", &sas);
-                println!("  approve:  nullgate-cli approve {node_id}");
-                println!("  deny:     nullgate-cli deny {node_id}");
+                println!("  approve:  gvan-cli approve {node_id}");
+                println!("  deny:     gvan-cli deny {node_id}");
             }
             IpcEvent::JoinSas { sas } => {
                 print_sas("This device is joining — read these words to the approver", &sas);

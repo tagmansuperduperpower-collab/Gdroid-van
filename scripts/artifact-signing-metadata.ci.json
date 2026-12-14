@@ -6,7 +6,7 @@
     "points at their own `az login` session. A runner has no such file, so it",
     "needs one that is committed. The account and profile names are not secrets;",
     "the authorisation to use them is (an Azure federated credential trusting",
-    "repo:steeb-k/nullgate:environment:release, see docs/ci-release.md).",
+    "repo:tagmansuperduperpower-collab/Gdroid-van:environment:release, see docs/ci-release.md).",
     "",
     "`azure/login` authenticates with a GitHub OIDC token and then runs `az login`,",
     "so what a runner ends up holding is an Azure CLI session - exactly like a",

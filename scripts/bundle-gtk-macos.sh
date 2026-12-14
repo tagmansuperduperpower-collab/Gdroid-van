@@ -4,16 +4,16 @@
 #   scripts/bundle-gtk-macos.sh <stage-dir>
 #   BUNDLE_BINDIR=MacOS scripts/bundle-gtk-macos.sh <app>/Contents
 #
-# <stage-dir> must already contain <bindir>/{nullgate,nullgate-daemon,nullgate-cli},
+# <stage-dir> must already contain <bindir>/{gvan,gvan-daemon,gvan-cli},
 # where <bindir> is "bin" (plain tarball tree) or "MacOS" (a .app's Contents/, via
 # BUNDLE_BINDIR). Either way the bindir is one level under <stage-dir>, so the
-# @executable_path/../lib relocation resolves the same. Only `nullgate` (the GUI)
+# @executable_path/../lib relocation resolves the same. Only `gvan` (the GUI)
 # links GTK dylibs (the daemon/CLI are system-only), so the closure is walked from
-# nullgate plus the gdk-pixbuf + librsvg loader modules (dlopened at runtime, so
+# gvan plus the gdk-pixbuf + librsvg loader modules (dlopened at runtime, so
 # not in the link graph).
 #
 # Steps (mirrors docs/macos-packaging.md "the bundling process"):
-#   1. Walk the otool closure of nullgate + the pixbuf/svg loaders.
+#   1. Walk the otool closure of gvan + the pixbuf/svg loaders.
 #   2. Copy every non-system dylib into lib/ (flattened by basename).
 #   3. Rewrite install names to @executable_path/../lib/<name> (binary + dylibs +
 #      loaders); set each dylib's id. @executable_path is stable for transitively
@@ -57,7 +57,7 @@ LOADERDIR="$STAGE/$LOADER_REL"
 CACHE="$STAGE/lib/gdk-pixbuf-2.0/2.10.0/loaders.cache"
 SCHEMA_DST="$STAGE/share/glib-2.0/schemas"
 
-[ -x "$BIN/nullgate" ] || die "no $BINDIR/nullgate under $STAGE"
+[ -x "$BIN/gvan" ] || die "no $BINDIR/gvan under $STAGE"
 command -v install_name_tool >/dev/null || die "install_name_tool missing (need Xcode CLT)"
 
 mkdir -p "$LIBDIR" "$LOADERDIR" "$SCHEMA_DST"
@@ -111,7 +111,7 @@ ingest() {
   QUEUE+=("$LIBDIR/$base")
 }
 
-# Roots of the dlopen graph that aren't in nullgate's link closure: the loader
+# Roots of the dlopen graph that aren't in gvan's link closure: the loader
 # modules GTK loads at runtime. Copy them in, then treat them as walk roots.
 LOADERS=()
 copy_loaders_from() {
@@ -130,7 +130,7 @@ copy_loaders_from "$BREW/lib/gdk-pixbuf-2.0/2.10.0/loaders"
   && copy_loaders_from "$BREW/opt/librsvg/lib/gdk-pixbuf-2.0/2.10.0/loaders"
 
 # Seed the worklist with the GUI binary + every loader module.
-QUEUE+=("$BIN/nullgate")
+QUEUE+=("$BIN/gvan")
 for l in "${LOADERS[@]}"; do QUEUE+=("$l"); done
 
 # Breadth-first: pop, copy each dep, which appends new dylibs to the queue.
@@ -155,7 +155,7 @@ relocate() {
   done < <(nonsys_deps "$f")
 }
 
-relocate "$BIN/nullgate"
+relocate "$BIN/gvan"
 for f in "$LIBDIR"/*.dylib; do
   relocate "$f"
   install_name_tool -id "@executable_path/../lib/$(basename "$f")" "$f" 2>/dev/null
@@ -167,7 +167,7 @@ done
 
 # --- Verify no source-prefix/@rpath references survive before signing. ---
 check_leaks() {
-  { otool -L "$BIN/nullgate"; \
+  { otool -L "$BIN/gvan"; \
     for f in "$LIBDIR"/*.dylib "${LOADERS[@]}"; do otool -L "$f"; done; } \
     | awk '{print $1}' | grep -E "^$BREW|^@rpath/" || true
 }
@@ -179,7 +179,7 @@ log "re-signing (ad-hoc)..."
 for f in "$LIBDIR"/*.dylib "${LOADERS[@]}"; do
   codesign --force --sign - --timestamp=none "$f" >/dev/null 2>&1 || die "codesign failed on $f"
 done
-for b in nullgate nullgate-daemon nullgate-cli; do
+for b in gvan gvan-daemon gvan-cli; do
   [ -f "$BIN/$b" ] && codesign --force --sign - --timestamp=none "$BIN/$b" >/dev/null 2>&1
 done
 

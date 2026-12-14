@@ -28,11 +28,11 @@ impl RealTun {
         let builder = DeviceBuilder::new().ipv4(ip, prefix, None).mtu(mtu);
         // macOS utun interfaces are kernel-control devices whose names must be
         // `utunN` (the OS picks the index); passing an arbitrary name like
-        // "nullgate" makes device creation fail, which would silently leave
+        // "gvan" makes device creation fail, which would silently leave
         // routing "off". Only name the interface on Windows/Linux, where a custom
         // adapter name is allowed; on macOS let the OS assign the utun index.
         #[cfg(not(target_os = "macos"))]
-        let builder = builder.name("nullgate");
+        let builder = builder.name("gvan");
         let dev = builder.build_async()?;
         Ok(Self {
             dev,

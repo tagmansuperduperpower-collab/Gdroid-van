@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Notarize a signed Nullgate.app and staple the ticket to it.
+# Notarize a signed Gvan.app and staple the ticket to it.
 #
-#   scripts/notarize-macos.sh dist/nullgate-<ver>-macos-universal/Nullgate.app
+#   scripts/notarize-macos.sh dist/gvan-<ver>-macos-universal/Gvan.app
 #
-# Called by package-macos.sh (NULLGATE_NOTARIZE=1) after the bundle is sealed
+# Called by package-macos.sh (GVAN_NOTARIZE=1) after the bundle is sealed
 # with a Developer ID and BEFORE it is tarred: the updater downloads a tarball,
 # and a ticket stapled to a disk image does not travel inside one, so the ticket
 # goes on the bundle itself and Gatekeeper can check it with no network at all.
@@ -17,7 +17,7 @@
 #   NOTARY_APPLE_ID / NOTARY_PASSWORD / NOTARY_TEAM_ID  an app-specific password
 set -euo pipefail
 app="${1:-}"
-[ -d "$app" ] || { echo "notarize-macos: usage: notarize-macos.sh <Nullgate.app>" >&2; exit 2; }
+[ -d "$app" ] || { echo "notarize-macos: usage: notarize-macos.sh <Gvan.app>" >&2; exit 2; }
 if [ -n "${NOTARY_KEY:-}" ]; then
   for r in NOTARY_KEY_ID NOTARY_ISSUER_ID; do [ -n "${!r:-}" ] || { echo "notarize-macos: $r is not set, and NOTARY_KEY is" >&2; exit 1; }; done
 elif [ -n "${NOTARY_PASSWORD:-}" ]; then

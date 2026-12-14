@@ -1,6 +1,6 @@
-//! On Windows, embed the app icon (img/nullgate-icon.ico) and version-info strings into
+//! On Windows, embed the app icon (img/gvan-icon.ico) and version-info strings into
 //! the GUI executable so the taskbar/window/Explorer icon and the name Task Manager
-//! shows are Nullgate's. No-op on other platforms.
+//! shows are Gvan's. No-op on other platforms.
 
 fn main() {
     #[cfg(windows)]
@@ -13,11 +13,11 @@ fn embed_windows_resource() {
 
     // Task Manager / Explorer read these version-info strings, not the file name.
     // winresource defaults them from CARGO_PKG_* (i.e. "ipn-gui"); pin them to the
-    // product brand so the running process presents as Nullgate.
-    res.set("FileDescription", "Nullgate");
-    res.set("ProductName", "Nullgate");
-    res.set("OriginalFilename", "nullgate.exe");
-    res.set("InternalName", "nullgate.exe");
+    // product brand so the running process presents as Gvan.
+    res.set("FileDescription", "Gvan");
+    res.set("ProductName", "Gvan");
+    res.set("OriginalFilename", "gvan.exe");
+    res.set("InternalName", "gvan.exe");
 
     // Cross-compiling to ARM64 (aarch64-pc-windows-gnullvm, the target the MSYS2
     // GTK stack forces on us): winresource deliberately passes no `--target` to
@@ -31,15 +31,15 @@ fn embed_windows_resource() {
         res.set_windres_path("aarch64-w64-mingw32-windres");
     }
 
-    let ico = concat!(env!("CARGO_MANIFEST_DIR"), "/../../img/nullgate-icon.ico");
+    let ico = concat!(env!("CARGO_MANIFEST_DIR"), "/../../img/gvan-icon.ico");
     if std::path::Path::new(ico).exists() {
         res.set_icon(ico);
     } else {
-        println!("cargo:warning=img/nullgate-icon.ico not found; skipping Windows icon embed");
+        println!("cargo:warning=img/gvan-icon.ico not found; skipping Windows icon embed");
     }
 
     if let Err(e) = res.compile() {
         println!("cargo:warning=could not embed Windows resource: {e}");
     }
-    println!("cargo:rerun-if-changed=../../img/nullgate-icon.ico");
+    println!("cargo:rerun-if-changed=../../img/gvan-icon.ico");
 }

@@ -24,7 +24,7 @@ use iroh::{
 };
 
 const ALPN: &[u8] = b"ipn/relay-probe/0";
-const PAYLOAD: &[u8] = b"nullgate relay probe payload 0.1";
+const PAYLOAD: &[u8] = b"gvan relay probe payload 0.1";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

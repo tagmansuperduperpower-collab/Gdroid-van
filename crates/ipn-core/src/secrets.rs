@@ -14,7 +14,7 @@
 //! it's unreachable, rather than reporting "not found" and letting the caller mint
 //! a new one.
 //!
-//! Set `NULLGATE_SECRETS_FILE_ONLY=1` to force the file backend (used by tests, where
+//! Set `GVAN_SECRETS_FILE_ONLY=1` to force the file backend (used by tests, where
 //! many in-process engines would otherwise collide on the same global keystore
 //! keys; with files they're isolated per data dir).
 //!
@@ -27,11 +27,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, Context, Result};
 
 #[cfg(not(target_os = "android"))]
-const SERVICE: &str = "nullgate";
+const SERVICE: &str = "gvan";
 
 #[cfg(not(target_os = "android"))]
 fn file_only() -> bool {
-    std::env::var_os("NULLGATE_SECRETS_FILE_ONLY").is_some()
+    std::env::var_os("GVAN_SECRETS_FILE_ONLY").is_some()
 }
 
 fn secrets_dir(data_dir: &Path) -> PathBuf {

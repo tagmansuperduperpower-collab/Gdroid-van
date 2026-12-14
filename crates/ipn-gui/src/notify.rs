@@ -4,7 +4,7 @@
 //! Linux/macOS use GLib's `GNotification`; **Windows uses native WinRT toasts**
 //! (Action Center), because `GNotification`'s Windows backend spawns a confusing
 //! second notification-area icon beside the tray icon. Every notification is
-//! click-to-open: on Linux/macOS the body click (and an "Open Nullgate" button)
+//! click-to-open: on Linux/macOS the body click (and an "Open Gvan" button)
 //! activate the agent's [`OPEN_GUI_ACTION`]; on Windows the toast's `on_activated`
 //! launches the GUI directly. Both routes call [`crate::launch_gui`].
 
@@ -18,7 +18,7 @@ use adw::prelude::*;
 use ipn_ipc::NetworkStatus;
 
 /// Name of the GApplication action the agent registers to open the GUI window.
-/// A notification's default click + its "Open Nullgate" button target
+/// A notification's default click + its "Open Gvan" button target
 /// `app.<OPEN_GUI_ACTION>` (Linux/macOS). On Windows the toast bypasses this and
 /// launches the GUI from its activation callback instead.
 pub(crate) const OPEN_GUI_ACTION: &str = "open-gui";
@@ -61,7 +61,7 @@ pub(crate) fn notify(app: &adw::Application, title: &str, body: Option<&str>) {
         n.set_icon(&gtk::gio::ThemedIcon::new(crate::APP_ID));
         // Clicking the notification body — or its button — opens the window.
         n.set_default_action(&action);
-        n.add_button("Open Nullgate", &action);
+        n.add_button("Open Gvan", &action);
         app.send_notification(None, &n);
     }
     #[cfg(windows)]
@@ -83,7 +83,7 @@ fn windows_toast(title: &str, body: Option<&str>) {
     }
     // The action string is delivered to on_activated; we open the GUI regardless of
     // whether the body or the explicit button was clicked.
-    toast = toast.add_button("Open Nullgate", "open").on_activated(|_action| {
+    toast = toast.add_button("Open Gvan", "open").on_activated(|_action| {
         crate::launch_gui();
         Ok(())
     });
@@ -93,7 +93,7 @@ fn windows_toast(title: &str, body: Option<&str>) {
 }
 
 /// Windows: bind this process to our AppUserModelID and register it under HKCU so
-/// WinRT toasts are permitted and attributed to "Nullgate" (the host exe otherwise).
+/// WinRT toasts are permitted and attributed to "Gvan" (the host exe otherwise).
 /// `ToastNotificationManager` refuses to show toasts for an unregistered AUMID.
 /// Idempotent — safe to call on every launch; the MSI shortcut carries the same id.
 #[cfg(windows)]
@@ -113,17 +113,17 @@ pub(crate) fn init_windows_app_id() {
     if let Ok((key, _)) =
         hkcu.create_subkey(format!(r"Software\Classes\AppUserModelId\{}", crate::APP_ID))
     {
-        let _ = key.set_value("DisplayName", &"Nullgate");
+        let _ = key.set_value("DisplayName", &"Gvan");
     }
 }
 
 /// How long a peer must have been offline before we announce it came back online.
 /// This absorbs the brief presence blips from a quick daemon restart (an update,
 /// a crash, a memory-watchdog trip) so a device restarting doesn't spam every
-/// machine on the mesh with "came online". Override with `NULLGATE_ONLINE_DEBOUNCE_SECS`.
+/// machine on the mesh with "came online". Override with `GVAN_ONLINE_DEBOUNCE_SECS`.
 fn online_notify_debounce() -> Duration {
     const DEFAULT_SECS: u64 = 120; // 2 minutes — headroom for slower machines.
-    let secs = std::env::var("NULLGATE_ONLINE_DEBOUNCE_SECS")
+    let secs = std::env::var("GVAN_ONLINE_DEBOUNCE_SECS")
         .ok()
         .and_then(|v| v.trim().parse().ok())
         .unwrap_or(DEFAULT_SECS);

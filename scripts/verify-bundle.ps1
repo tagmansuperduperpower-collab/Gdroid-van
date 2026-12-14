@@ -11,7 +11,7 @@
 #     error" is exactly how that presents to a user.
 # It runs for x86_64 too, where it is cheap insurance for the same mistakes.
 #
-# Usage:  pwsh -File scripts\verify-bundle.ps1 -Dist dist\nullgate-windows-arm64 -Arch arm64
+# Usage:  pwsh -File scripts\verify-bundle.ps1 -Dist dist\gvan-windows-arm64 -Arch arm64
 
 param(
     [Parameter(Mandatory = $true)][string]$Dist,

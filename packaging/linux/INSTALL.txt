@@ -1,30 +1,30 @@
-Nullgate (Nullgate) - Linux
+Gvan (Gvan) - Linux
 
 Quick install (downloads the latest release):
-    curl -fsSL https://raw.githubusercontent.com/steeb-k/nullgate/main/install.sh | sh
+    curl -fsSL https://raw.githubusercontent.com/tagmansuperduperpower-collab/Gdroid-van/main/install.sh | sh
 
 Or from this unpacked tarball:
-    ./nullgatectl --install        # uses sudo; installs the daemon as a system service
+    ./gvanctl --install        # uses sudo; installs the daemon as a system service
 
 Requirements on the target machine:
-    Nothing extra for headless use — the daemon and CLI (nullgate-cli) run on their own.
+    Nothing extra for headless use — the daemon and CLI (gvan-cli) run on their own.
     The desktop GUI additionally needs GTK 4.10+ and libadwaita 1.4+
         (Debian/Ubuntu: sudo apt install libgtk-4-1 libadwaita-1-0)
-    Skip this on a headless box; verify + approve joins with nullgate-cli instead.
+    Skip this on a headless box; verify + approve joins with gvan-cli instead.
 
 What it installs:
-    /usr/local/bin/{nullgate, nullgate-daemon, nullgate-cli, nullgatectl}
-    a root systemd service  nullgate-daemon.service   (owns the TUN; needs CAP_NET_ADMIN)
-    a root systemd timer    nullgate-update.timer      (daily auto-update)
+    /usr/local/bin/{gvan, gvan-daemon, gvan-cli, gvanctl}
+    a root systemd service  gvan-daemon.service   (owns the TUN; needs CAP_NET_ADMIN)
+    a root systemd timer    gvan-update.timer      (daily auto-update)
     an app-menu entry + tray-agent autostart      (runs as your user; opens the GUI on demand)
 
 The daemon runs as root (it brings up the 10.99.0.0/24 virtual interface); the GUI
-runs unprivileged and talks to it over /tmp/nullgate.sock. Do NOT run the GUI with sudo.
+runs unprivileged and talks to it over /tmp/gvan.sock. Do NOT run the GUI with sudo.
 
 Manage it:
-    nullgatectl --status
-    nullgatectl --update         # also runs daily on its own
-    nullgatectl --uninstall      # add --purge to also remove local data
+    gvanctl --status
+    gvanctl --update         # also runs daily on its own
+    gvanctl --uninstall      # add --purge to also remove local data
 
 Trouble: "Service not running" after an unclean stop can leave a stale socket:
-    sudo systemctl restart nullgate-daemon
+    sudo systemctl restart gvan-daemon

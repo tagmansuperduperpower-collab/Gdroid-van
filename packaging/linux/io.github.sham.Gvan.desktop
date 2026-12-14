@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Gvan
+GenericName=Private VPN
+Comment=Connect your own devices into a private peer-to-peer LAN over iroh
+Exec=gvan
+Icon=io.github.sham.Gvan
+Terminal=false
+Categories=Network;Security;
+Keywords=vpn;p2p;iroh;lan;mesh;
+StartupNotify=true
+StartupWMClass=io.github.sham.Gvan

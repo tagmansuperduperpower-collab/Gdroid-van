@@ -1,25 +1,25 @@
 #!/bin/sh
-# Nullgate (Nullgate) bootstrap — install, update, or remove in one command,
+# Gvan (Gvan) bootstrap — install, update, or remove in one command,
 # on Linux OR macOS:
 #
-#   curl -fsSL https://raw.githubusercontent.com/steeb-k/nullgate/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/tagmansuperduperpower-collab/Gdroid-van/main/install.sh | sh
 #
 # It detects the OS, downloads the matching release asset, unpacks it, and runs the
-# bundled `nullgatectl --install`. After the first install, manage everything with the
-# `nullgatectl` command. Interactive when run from a terminal; otherwise defaults to
+# bundled `gvanctl --install`. After the first install, manage everything with the
+# `gvanctl` command. Interactive when run from a terminal; otherwise defaults to
 # install/update. Non-interactive override:
 #   ... | sh -s -- install      (or update / remove)
-#   NULLGATE_ACTION=install ... | sh
+#   GVAN_ACTION=install ... | sh
 #
 # Source of truth: install.sh at the repo root. Windows users: download the signed
 # .msi from the releases page instead.
 set -eu
 
-REPO="${NULLGATE_BINARIES_REPO:-steeb-k/nullgate}"
+REPO="${GVAN_BINARIES_REPO:-tagmansuperduperpower-collab/Gdroid-van}"
 API="https://api.github.com/repos/$REPO/releases/latest"
 
 say()  { printf '%s\n' "$*"; }
-die()  { printf '%s\n' "nullgate: error: $*" >&2; exit 1; }
+die()  { printf '%s\n' "gvan: error: $*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 banner() {
@@ -72,7 +72,7 @@ case "$OS" in
     case "$(uname -m)" in arm64) HOST=arm64 ;; *) HOST=x86_64 ;; esac
     ASSET_RE="https://[^\"]+macos-(universal|$HOST)\\.tar\\.gz"
     ASSET_DESC="macos-$HOST (or -universal) tarball"
-    find_root() { find "$1" -maxdepth 2 -type d -name "Nullgate.app" -exec dirname {} ';' | head -n1; }
+    find_root() { find "$1" -maxdepth 2 -type d -name "Gvan.app" -exec dirname {} ';' | head -n1; }
     ;;
   *) die "unsupported OS: $OS (Linux and macOS only; Windows uses the .msi installer)" ;;
 esac
@@ -81,15 +81,15 @@ have curl || die "curl is required"
 have tar  || die "tar is required"
 
 banner
-say "Nullgate installer"
+say "Gvan installer"
 
 INSTALLED=""
-if have nullgate-daemon; then
-  INSTALLED="$(nullgate-daemon --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
+if have gvan-daemon; then
+  INSTALLED="$(gvan-daemon --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
 fi
 
-# Pick the action: CLI arg > $NULLGATE_ACTION > interactive menu > sane default.
-ACTION="${1:-${NULLGATE_ACTION:-}}"
+# Pick the action: CLI arg > $GVAN_ACTION > interactive menu > sane default.
+ACTION="${1:-${GVAN_ACTION:-}}"
 if [ -z "$ACTION" ]; then
   if (exec 3</dev/tty) 2>/dev/null; then
     if [ -n "$INSTALLED" ]; then
@@ -124,13 +124,13 @@ esac
 
 # Update/remove of an existing install: delegate to the installed manager, which
 # already knows how to download + version-check + swap (no work to duplicate here).
-if have nullgatectl; then
+if have gvanctl; then
   case "$ACTION" in
-    install_or_update) exec nullgatectl --update ;;
-    remove)            exec nullgatectl --uninstall ;;
+    install_or_update) exec gvanctl --update ;;
+    remove)            exec gvanctl --uninstall ;;
   esac
 fi
-[ "$ACTION" = remove ] && die "Nullgate is not installed"
+[ "$ACTION" = remove ] && die "Gvan is not installed"
 
 # First-time install: fetch the latest release tarball and run its manager.
 URL="$(curl -fsSL "$API" | grep -oE "\"browser_download_url\": *\"$ASSET_RE\"" | sed -E 's/.*"(https[^"]+)".*/\1/' | head -n1)"
@@ -142,4 +142,4 @@ tar -xzf "$TMP/pkg.tgz" -C "$TMP" || die "extract failed"
 ROOT="$(find_root "$TMP")"
 [ -n "$ROOT" ] || die "downloaded archive has an unexpected layout"
 say "Installing (you may be prompted for your password to set up the system service)"
-"$ROOT/nullgatectl" --install
+"$ROOT/gvanctl" --install

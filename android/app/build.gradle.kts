@@ -17,11 +17,11 @@ val keystoreProps = Properties().apply {
 }
 
 android {
-    namespace = "io.github.steeb_k.nullgate"
+    namespace = "io.github.sham.gvan"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.github.steeb_k.nullgate"
+        applicationId = "io.github.sham.gvan"
         // VpnService is API 14+; we only need a modern baseline. No file-storage
         // permissions, so no API-30 floor (unlike SEED Sync).
         minSdk = 26
