@@ -1,4 +1,4 @@
-## 1.9.3 — Hotfix (in testing)
+## 1.9.1 — Hotfix (in development)
 
 - Profile: a profile saved before joining or creating a network is now kept by the engine and announced once a network is up. The save used to fail with "no network", so the other side kept showing an empty profile card until the editor was opened again.
 - Profile: the Host/Guest role is now derived when the profile is announced, not when it was saved. A device that created the network after saving its profile used to broadcast the wrong role, which the peer rejects.
@@ -9,6 +9,8 @@
 - UI: the Members empty state now reads "Join a network to view members list" (was "member profiles").
 - UI: Voice chat and Test voice chat were removed from Home; both live only in the Control center.
 - UI: replaced the white window background + Light base theme with the dark Compose surface colour, so the white flash/rectangle over the dark UI on launch (and behind dialog corners) is gone.
+- UI: taps no longer flash the near-white press highlight over the dark cards. The ripple is transparent for both plain clickables and Material components, so pressing any button is visually silent.
+- Startup: the UniFFI library load + JNI trust-store registration now runs on a worker instead of the main thread, and the notification-permission prompt plus the service/engine boot wait for the first frame, so the dashboard paints before that work starts.
 - Rejoin: a join with a network still stored now clears the stored (dead) network first instead of failing with "this device already belongs to a network". A guest removed — or a network deleted — while it was offline never saw the roster change, so it could never come back.
 
 ## 1.9.0 — In development

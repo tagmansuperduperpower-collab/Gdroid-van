@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.view.Choreographer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -65,10 +66,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         enterFullscreen()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-
         setContent {
             NullgateTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -84,10 +81,16 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Request engine boot after the first Compose tree is installed. The service
-        // performs Rust/UniFFI initialization on its IO dispatcher, so the initial
-        // frame remains responsive even when persisted network activation is slow.
-        NullgateVpnService.start(applicationContext)
+        // Everything that isn't needed for the first frame waits for it: the
+        // notification-permission dialog used to pop over the splash (and its
+        // window-resume work competed with the first composition), and the
+        // service start boots the engine. The Compose tree paints, then they run.
+        Choreographer.getInstance().postFrameCallback {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+            NullgateVpnService.start(applicationContext)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

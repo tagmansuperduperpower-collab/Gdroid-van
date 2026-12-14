@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import io.github.steeb_k.nullgate.RustlsSetup
 import uniffi.ipn_mobile.AuditEntry
 import uniffi.ipn_mobile.EventListener
 import uniffi.ipn_mobile.MemberView
@@ -209,6 +210,11 @@ object EngineHolder {
             }
         }
         try {
+            // The .so load + JNI registration is kicked off on a worker from
+            // Application.onCreate; wait for it here (synchronized, idempotent) so
+            // the engine never opens TLS/DNS before the context is registered.
+            runCatching { RustlsSetup.ensureInitialized(appCtx) }
+                .onFailure { Log.w(TAG, "rustls init failed", it) }
             engine = MobileEngine.init(data, name, listener)
             _running.value = true
             // Re-announce the persisted profile after every engine restart. The

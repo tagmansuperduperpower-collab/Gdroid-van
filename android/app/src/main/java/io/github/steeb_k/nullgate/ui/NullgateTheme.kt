@@ -1,9 +1,15 @@
 package io.github.steeb_k.nullgate.ui
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 
 private val NeuralDarkColors = darkColorScheme(
@@ -28,11 +34,22 @@ private val NeuralDarkColors = darkColorScheme(
     outline = Color(0xFF69759D),
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NullgateTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = NeuralDarkColors,
         typography = Typography(),
-        content = content,
-    )
+    ) {
+        // Every tap used to flash a near-white press highlight (the ripple is
+        // tinted from `onSurface`, which is almost white here) over the dark
+        // glass cards — read as a "white hitbox" on any button. The highlight is
+        // now fully transparent for both plain `clickable` composables (the
+        // foundation local) and the Material components (the M3 local).
+        CompositionLocalProvider(
+            LocalIndication provides ripple(color = Color.Transparent),
+            LocalRippleConfiguration provides RippleConfiguration(color = Color.Transparent),
+            content = content,
+        )
+    }
 }
