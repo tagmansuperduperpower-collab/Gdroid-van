@@ -66,6 +66,10 @@ object VoiceChat {
     val outputGain: StateFlow<Float> = _outputGain.asStateFlow()
     @Volatile private var droppedFrames = 0L
     @Volatile private var outputSpeaker = false
+    @Volatile private var targetQueueFrames = 3
+    @Volatile private var intentionalStop = false
+    private var lastContext: Context? = null
+    private var reconnectJob: Job? = null
     private val peerActivity = ConcurrentHashMap<String, Long>()
     private var speakingCleanupJob: Job? = null
 
@@ -100,8 +104,13 @@ object VoiceChat {
     fun start(context: Context): Boolean {
         if (_active.value) return true
         if (!hasPermission(context)) return false
+        lastContext = context.applicationContext
+        intentionalStop = false
+        reconnectJob?.cancel()
+        reconnectJob = null
         _lastError.value = null
         droppedFrames = 0L
+        targetQueueFrames = 3
         _diagnostics.value = _diagnostics.value.copy(droppedFrames = 0, queuedFrames = 0)
 
         val minRecord = AudioRecord.getMinBufferSize(
@@ -178,7 +187,9 @@ object VoiceChat {
 
         recorder = record
         player = track
-        playbackQueue = ArrayBlockingQueue(4)
+        // A six-frame hard cap gives the adaptive target room to grow under
+        // scheduler jitter without allowing unbounded latency.
+        playbackQueue = ArrayBlockingQueue(6)
         // These are platform-provided voice effects. They process this app's mic
         // path only; they do not capture or unlock audio from other applications.
         echoCanceler = runCatching { AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
@@ -260,6 +271,14 @@ object VoiceChat {
 
     @Synchronized
     fun stop() {
+        intentionalStop = true
+        reconnectJob?.cancel()
+        reconnectJob = null
+        cleanup()
+    }
+
+    @Synchronized
+    private fun cleanup() {
         _active.value = false
         captureJob?.cancel()
         captureJob = null
@@ -286,8 +305,28 @@ object VoiceChat {
     }
 
     private fun fail(message: String, cause: Throwable?) {
+        val shouldReconnect = !intentionalStop && lastContext != null
         _lastError.value = cause?.message?.let { "$message: $it" } ?: message
-        stop()
+        cleanup()
+        if (shouldReconnect) scheduleReconnect()
+    }
+
+    private fun scheduleReconnect() {
+        if (reconnectJob?.isActive == true || intentionalStop) return
+        val context = lastContext ?: return
+        reconnectJob = scope.launch {
+            var attempt = 0
+            while (isActive && !intentionalStop && !_active.value && attempt < 5) {
+                delay((250L shl attempt).coerceAtMost(4_000L))
+                if (intentionalStop || _active.value) break
+                reconnectJob = null
+                if (start(context)) return@launch
+                attempt += 1
+            }
+            if (!_active.value && !intentionalStop) {
+                _lastError.value = "Voice reconnect failed after ${attempt.coerceAtLeast(1)} attempts"
+            }
+        }
     }
 
     /** Called by the authenticated Rust event bridge for a remote member frame. */
@@ -298,14 +337,18 @@ object VoiceChat {
             // prevent PCM clipping. This makes quiet peers easier to hear without
             // inflating packet size or introducing a buffering delay.
             val audible = amplifyForPlayback(payload)
-            // Keep at most four frames (~80 ms). If a device falls behind, drop
-            // the oldest frame rather than building unbounded latency.
+            // Keep a small adaptive target inside a six-frame hard cap. Under
+            // bursty scheduler/relay jitter the target grows; when stable it
+            // shrinks again to recover low latency.
             playbackQueue?.let { queue ->
-                if (!queue.offer(audible)) {
+                if (queue.size >= targetQueueFrames) {
                     queue.poll()
-                    queue.offer(audible)
                     droppedFrames += 1
+                    targetQueueFrames = (targetQueueFrames + 1).coerceAtMost(6)
+                } else if (queue.size <= 1 && droppedFrames == 0L) {
+                    targetQueueFrames = (targetQueueFrames - 1).coerceAtLeast(2)
                 }
+                queue.offer(audible)
                 _diagnostics.value = _diagnostics.value.copy(
                     queuedFrames = queue.size,
                     droppedFrames = droppedFrames,

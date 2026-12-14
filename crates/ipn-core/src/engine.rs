@@ -3132,6 +3132,11 @@ async fn handle_join_incoming(inner: Arc<Inner>, conn: Connection) {
         .await
         {
             Ok(()) => {
+                // Fold the admission locally before waiting for the next document
+                // watcher tick. This makes the approver's member list and routes
+                // converge immediately, while the explicit sync below helps the
+                // joiner receive the same entry without the old 3 s tick delay.
+                refresh_roster(&inner).await;
                 // Help the joiner sync the roster from us.
                 if let Some(doc) = inner.state.lock().await.doc.clone() {
                     if let Ok(a) = bootstrap_addr(&verified.peer_id) {
@@ -3210,8 +3215,12 @@ async fn join_handshake(inner: &Arc<Inner>, cfg: &StoredConfig, ticket: &Ticket)
             // provisional network back down and report a clear error.
             let roster_cfg = cfg.roster_cfg();
             let mut joined = false;
-            for _ in 0..30 {
-                tokio::time::sleep(Duration::from_millis(500)).await;
+            // The admission is already authenticated and the approver starts a
+            // direct doc sync above; poll at 250 ms for up to 6 s instead of the
+            // former 15 s window, while retaining a bounded fallback for slow
+            // Android 9/10 storage or relay paths.
+            for _ in 0..24 {
+                tokio::time::sleep(Duration::from_millis(250)).await;
                 let doc = inner.state.lock().await.doc.clone();
                 if let Some(doc) = doc {
                     if let Ok(r) =
