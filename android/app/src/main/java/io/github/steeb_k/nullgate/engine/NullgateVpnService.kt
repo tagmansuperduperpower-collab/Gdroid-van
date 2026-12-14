@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uniffi.ipn_mobile.NetworkStatus
 
 /**
@@ -41,6 +42,8 @@ import uniffi.ipn_mobile.NetworkStatus
 class NullgateVpnService : VpnService() {
 
     private var started = false
+    /** Guards the async boot path from duplicate START_STICKY/alarm intents. */
+    private var starting = false
     private var multicastLock: WifiManager.MulticastLock? = null
     private var networkMonitor: NetworkMonitor? = null
     private var screenReceiver: BroadcastReceiver? = null
@@ -66,7 +69,7 @@ class NullgateVpnService : VpnService() {
             }
             ACTION_VOICE_ACTIVE -> {
                 ensureStarted()
-                if (started && VoiceChat.hasPermission(applicationContext)) {
+                if (VoiceChat.active.value && VoiceChat.hasPermission(applicationContext)) {
                     startForegroundCompat(buildNotification("Voice chat active"))
                 }
             }
@@ -75,43 +78,61 @@ class NullgateVpnService : VpnService() {
         return START_STICKY
     }
 
-    /** One-time engine startup + notification refresh loop. */
+    /** One-time engine startup + notification refresh loop.
+     *
+     * `MobileEngine.init()` crosses UniFFI and blocks while Rust binds the node,
+     * loads persisted state, and activates the stored network. Running that work
+     * on Dispatchers.Main caused a visible startup freeze, especially on Android
+     * 9/32-bit devices. Only the small Android service wiring stays on Main.
+     */
     private fun ensureStarted() {
-        if (started) return
-        startForegroundCompat(buildNotification("Starting…"))
-        val engineUp = EngineHolder.start(applicationContext)
-        // Monitors + the recovery alarm exist regardless of engine state (all
-        // idempotent): the alarm is precisely what retries a failed init.
-        registerScreenReceiver()
-        startNetworkMonitor()
-        HealthCheckReceiver.schedule(applicationContext)
-        if (!engineUp) {
-            // Init failed (routine at boot via Always-on VPN, before any network
-            // is up). `started` stays false so the next start intent — including
-            // the health-check alarm's — retries instead of latching a dead
-            // engine forever behind a healthy-looking notification.
-            Log.w(TAG, "engine init failed; will retry on the next start intent")
+        if (started || starting) return
+        starting = true
+        try {
+            startForegroundCompat(buildNotification("Starting…"))
+            // Register recovery before the potentially slow Rust/UniFFI boot. If the
+            // node is waiting on a network or fails during activation, the alarm and
+            // connectivity callbacks remain available to retry it.
+            registerScreenReceiver()
+            startNetworkMonitor()
+            HealthCheckReceiver.schedule(applicationContext)
+        } catch (t: Throwable) {
+            starting = false
+            Log.e(TAG, "service startup wiring failed", t)
             return
         }
-        started = true
-
-        // Notification: re-post only when the rendered line actually changes. It used
-        // to re-post on every status emission (≥ every ~30s) even when unchanged.
         scope.launch {
-            EngineHolder.status
-                .map { stateText(it) }
-                .distinctUntilChanged()
-                .collect { text ->
-                    notificationManager().notify(NOTIF_ID, buildNotification(text))
+            val engineUp = runCatching {
+                withContext(Dispatchers.IO) { EngineHolder.start(applicationContext) }
+            }.onFailure {
+                Log.e(TAG, "async engine init failed", it)
+            }.getOrDefault(false)
+            if (!engineUp) {
+                starting = false
+                Log.w(TAG, "engine init failed; will retry on the next start intent")
+                return@launch
+            }
+            started = true
+            starting = false
+
+            // Notification: re-post only when the rendered line actually changes. It used
+            // to re-post on every status emission (≥ every ~30s) even when unchanged.
+            launch {
+                EngineHolder.status
+                    .map { stateText(it) }
+                    .distinctUntilChanged()
+                    .collect { text ->
+                        notificationManager().notify(NOTIF_ID, buildNotification(text))
+                    }
                 }
-        }
 
-        // Hold the mDNS multicast lock only while the app is in the foreground: a held
-        // lock forces the Wi-Fi chip to receive all multicast — a real background
-        // battery cost for a feature (LAN discovery) that only matters when in use.
-        scope.launch {
-            EngineHolder.foreground.collect { fg ->
-                if (fg) acquireMulticastLock() else releaseMulticastLock()
+            // Hold the mDNS multicast lock only while the app is in the foreground: a held
+            // lock forces the Wi-Fi chip to receive all multicast — a real background
+            // battery cost for a feature (LAN discovery) that only matters when in use.
+            launch {
+                EngineHolder.foreground.collect { fg ->
+                    if (fg) acquireMulticastLock() else releaseMulticastLock()
+                }
             }
         }
     }
@@ -212,6 +233,8 @@ class NullgateVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        started = false
+        starting = false
         HealthCheckReceiver.cancel(applicationContext)
         screenReceiver?.let { runCatching { unregisterReceiver(it) } }
         screenReceiver = null

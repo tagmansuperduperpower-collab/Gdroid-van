@@ -69,9 +69,6 @@ class MainActivity : ComponentActivity() {
             requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
 
-        // Boot the engine via the foreground service (idempotent).
-        NullgateVpnService.start(applicationContext)
-
         setContent {
             NullgateTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -86,6 +83,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+
+        // Request engine boot after the first Compose tree is installed. The service
+        // performs Rust/UniFFI initialization on its IO dispatcher, so the initial
+        // frame remains responsive even when persisted network activation is slow.
+        NullgateVpnService.start(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {
