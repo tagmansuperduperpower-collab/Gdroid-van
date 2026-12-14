@@ -1083,6 +1083,16 @@ impl Engine {
     /// Join an existing network using a ticket. Drives the SAS flow: emits a
     /// [`EngineEvent::JoinSas`] then blocks until an existing member approves.
     pub async fn join_network(&self, ticket_str: &str) -> Result<()> {
+        self.join_network_as(ticket_str, current_hostname()).await
+    }
+
+    /// Development/test variant of [`Engine::join_network`] that supplies a
+    /// bounded display hostname for a real second node (for example, `gvan-bot-1`).
+    /// It uses the same ticket, PSK admission, SAS approval and signed roster Add;
+    /// this is not a roster/UI simulation.
+    pub async fn join_network_as(&self, ticket_str: &str, hostname: String) -> Result<()> {
+        let hostname = hostname.trim().chars().take(64).collect::<String>();
+        anyhow::ensure!(!hostname.is_empty(), "join hostname can't be empty");
         let ticket = Ticket::decode(ticket_str)?;
         {
             let st = self.inner.state.lock().await;
@@ -1103,7 +1113,7 @@ impl Engine {
         // we're accepted, so the joiner never shows a network while pending and a
         // decline leaves it cleanly at no-network. If activation/persist fails
         // *after* acceptance, tear it back down.
-        match join_handshake(&self.inner, &cfg, &ticket).await {
+        match join_handshake(&self.inner, &cfg, &ticket, hostname).await {
             Ok(()) => Ok(()),
             Err(e) => {
                 teardown(&self.inner).await;
@@ -3166,7 +3176,12 @@ async fn handle_join_incoming(inner: Arc<Inner>, conn: Connection) {
 /// The joiner-side handshake (after provisional activation): dial the bootstrap
 /// member, run admission + SAS, request to join, and act on the decision. Returns
 /// `Err` on decline or any failure so the caller can tear the activation down.
-async fn join_handshake(inner: &Arc<Inner>, cfg: &StoredConfig, ticket: &Ticket) -> Result<()> {
+async fn join_handshake(
+    inner: &Arc<Inner>,
+    cfg: &StoredConfig,
+    ticket: &Ticket,
+    hostname: String,
+) -> Result<()> {
     let secret = cfg.secret();
     let conn = inner
         .node()
@@ -3190,7 +3205,7 @@ async fn join_handshake(inner: &Arc<Inner>, cfg: &StoredConfig, ticket: &Ticket)
     write_msg(
         &mut send,
         &JoinRequest {
-            hostname: current_hostname(),
+            hostname,
             invite_kind: ticket.invite_kind,
             invite_nonce: ticket.invite_nonce,
         },

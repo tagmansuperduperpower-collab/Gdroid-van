@@ -5,6 +5,7 @@ members = [
     "crates/ipn-ipc",
     "crates/ipn-daemon",
     "crates/ipn-cli",
+    "crates/ipn-bot",
     "crates/ipn-gui",
     "crates/ipn-mobile",
 ]

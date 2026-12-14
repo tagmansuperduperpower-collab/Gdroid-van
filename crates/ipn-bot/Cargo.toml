@@ -1,0 +1,19 @@
+[package]
+name = "ipn-bot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Development-only authenticated GVAN test member"
+
+[[bin]]
+name = "gvan-bot"
+path = "src/main.rs"
+
+[dependencies]
+ipn-core = { path = "../ipn-core" }
+tokio.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+tracing-subscriber.workspace = true

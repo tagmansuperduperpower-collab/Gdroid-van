@@ -3054,6 +3054,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ipn-bot"
+version = "1.9.1"
+dependencies = [
+ "anyhow",
+ "clap",
+ "ipn-core",
+ "tokio",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "ipn-cli"
 version = "1.9.1"
 dependencies = [
