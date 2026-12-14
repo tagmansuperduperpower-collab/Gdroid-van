@@ -44,7 +44,8 @@ use crate::node::IrohNode;
 #[cfg(not(target_os = "android"))]
 use crate::presence::Locations;
 use crate::presence::{
-    GossipMsg, Presence, PresenceTracker, Profile, MAX_PROFILE_AVATAR_BYTES, MAX_PROFILE_NAME,
+    ChatMessage, ChatTyping, GossipMsg, Presence, PresenceTracker, Profile, MAX_CHAT_TEXT,
+    MAX_PROFILE_AVATAR_BYTES, MAX_PROFILE_NAME,
 };
 use crate::roster::{now_ms, sign, Config, Id, InviteCheck, InviteKind, Nonce, Op, Role, Roster};
 use crate::router::{clamp_tcp_mss, dst_ipv4, is_own_underlay, RouteTable};
@@ -371,6 +372,20 @@ pub enum EngineEvent {
     TunTeardownRequired,
     /// An authenticated low-latency voice frame from a current mesh member.
     VoicePacket { peer_id: String, payload: Vec<u8> },
+    /// A signed text-only message delivered to the shared network chat.
+    ChatMessage {
+        sender_id: String,
+        display_name: String,
+        text: String,
+        timestamp: u64,
+        system: bool,
+    },
+    /// An ephemeral signed typing indicator; it is not persisted as history.
+    ChatTyping {
+        sender_id: String,
+        display_name: String,
+        typing: bool,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -742,6 +757,94 @@ impl Engine {
         for conn in conns {
             conn.send_datagram(Bytes::from(frame.clone()))
                 .context("send voice frame")?;
+        }
+        Ok(())
+    }
+
+    /// Broadcast one bounded text-only chat message to every current member.
+    /// The authenticated private gossip topic carries no file, media or voice payload.
+    pub async fn broadcast_chat_message(&self, text: String) -> Result<()> {
+        let text = text.trim().to_string();
+        anyhow::ensure!(!text.is_empty(), "chat message can't be empty");
+        anyhow::ensure!(
+            text.chars().count() <= MAX_CHAT_TEXT,
+            "chat message is limited to 2000 characters"
+        );
+        let (net_id, sender, display_name) = {
+            let st = self.inner.state.lock().await;
+            let cfg = st.config.as_ref().context("no network")?;
+            let name = self
+                .inner
+                .shared_profile
+                .read()
+                .unwrap()
+                .as_ref()
+                .map(|(_, name, _, _)| name.clone())
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| {
+                    format!(
+                        "Member-{}",
+                        data_encoding::HEXLOWER.encode(&self.inner.my_id)[..8].to_string()
+                    )
+                });
+            (cfg.secret().network_id(), st.gossip_sender.clone(), name)
+        };
+        let message = ChatMessage::signed(
+            net_id,
+            &self.inner.device_key,
+            display_name.clone(),
+            text.clone(),
+            false,
+            now_ms(),
+        );
+        let mut buf = Vec::new();
+        ciborium::into_writer(&GossipMsg::Chat(message), &mut buf).expect("serialize chat message");
+        if let Some(sender) = sender {
+            sender.broadcast(Bytes::from(buf)).await?;
+        }
+        let _ = self.inner.events.send(EngineEvent::ChatMessage {
+            sender_id: data_encoding::HEXLOWER.encode(&self.inner.my_id),
+            display_name,
+            text,
+            timestamp: now_ms(),
+            system: false,
+        });
+        Ok(())
+    }
+
+    /// Broadcast a short-lived typing state to current members.
+    pub async fn broadcast_chat_typing(&self, typing: bool) -> Result<()> {
+        let (net_id, sender, display_name) = {
+            let st = self.inner.state.lock().await;
+            let cfg = st.config.as_ref().context("no network")?;
+            let name = self
+                .inner
+                .shared_profile
+                .read()
+                .unwrap()
+                .as_ref()
+                .map(|(_, name, _, _)| name.clone())
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| {
+                    format!(
+                        "Member-{}",
+                        data_encoding::HEXLOWER.encode(&self.inner.my_id)[..8].to_string()
+                    )
+                });
+            (cfg.secret().network_id(), st.gossip_sender.clone(), name)
+        };
+        let indicator = ChatTyping::signed(
+            net_id,
+            &self.inner.device_key,
+            display_name,
+            typing,
+            now_ms(),
+        );
+        let mut buf = Vec::new();
+        ciborium::into_writer(&GossipMsg::ChatTyping(indicator), &mut buf)
+            .expect("serialize typing indicator");
+        if let Some(sender) = sender {
+            sender.broadcast(Bytes::from(buf)).await?;
         }
         Ok(())
     }
@@ -1272,13 +1375,33 @@ impl Engine {
         Ok(())
     }
 
-    /// Leave the network on this device only (local teardown; does not affect
-    /// other members). Available to any member.
+    /// Leave the network on this device and publish an authenticated self-removal
+    /// first. Peers fold that entry out of their roster, so the member disappears
+    /// immediately instead of lingering until a heartbeat expires. The originator
+    /// still uses `delete_network` for a global dissolve; this operation never does
+    /// that.
     pub async fn leave_network(&self) -> Result<()> {
-        {
+        let (network_id, is_originator) = {
             let st = self.inner.state.lock().await;
-            if st.config.is_none() {
-                bail!("not in a network");
+            let cfg = st.config.as_ref().context("not in a network")?;
+            (
+                cfg.secret().network_id(),
+                cfg.originator_id == self.inner.my_id,
+            )
+        };
+        if !is_originator {
+            let departure = sign(
+                network_id,
+                &self.inner.device_key,
+                Op::Remove {
+                    node_id: self.inner.my_id,
+                    ts: now_ms(),
+                },
+            );
+            if let Err(err) = publish(&self.inner, &departure).await {
+                tracing::warn!(
+                    "could not publish authenticated departure; completing local leave: {err:#}"
+                );
             }
         }
         teardown(&self.inner).await;
@@ -2060,15 +2183,26 @@ async fn activate(inner: &Arc<Inner>, cfg: StoredConfig) -> Result<()> {
                             let was_backed_off =
                                 ti.dial_backoff.lock().unwrap().remove(&p.node_id).is_some();
                             let mut st = ti.state.lock().await;
+                            let first_seen = st.presence.get(&p.node_id).is_none();
+                            let is_member = st.roster.member(&p.node_id).is_some();
                             let changed = st.presence.record_heartbeat(
                                 p.node_id,
-                                p.hostname,
+                                p.hostname.clone(),
                                 p.public_ip,
                                 p.remote_access_disabled,
                                 p.hidden,
                                 p.ts,
                             );
                             drop(st);
+                            if first_seen && is_member {
+                                let _ = ti.events.send(EngineEvent::ChatMessage {
+                                    sender_id: data_encoding::HEXLOWER.encode(&p.node_id),
+                                    display_name: "Sistem".into(),
+                                    text: format!("{} ahli telah masuk", p.hostname),
+                                    timestamp: p.ts,
+                                    system: true,
+                                });
+                            }
                             if was_backed_off {
                                 ti.tick_notify.notify_one();
                             }
@@ -2118,6 +2252,34 @@ async fn activate(inner: &Arc<Inner>, cfg: StoredConfig) -> Result<()> {
                                     let _ = ti.events.send(EngineEvent::Changed);
                                 }
                             }
+                        }
+                    }
+                    GossipMsg::Chat(chat) => {
+                        let allowed = {
+                            let st = ti.state.lock().await;
+                            st.roster.member(&chat.node_id).is_some()
+                        };
+                        if allowed && chat.node_id != ti.my_id && chat.verify(&net_id) {
+                            let _ = ti.events.send(EngineEvent::ChatMessage {
+                                sender_id: data_encoding::HEXLOWER.encode(&chat.node_id),
+                                display_name: chat.display_name,
+                                text: chat.text,
+                                timestamp: chat.ts,
+                                system: chat.system,
+                            });
+                        }
+                    }
+                    GossipMsg::ChatTyping(indicator) => {
+                        let allowed = {
+                            let st = ti.state.lock().await;
+                            st.roster.member(&indicator.node_id).is_some()
+                        };
+                        if allowed && indicator.node_id != ti.my_id && indicator.verify(&net_id) {
+                            let _ = ti.events.send(EngineEvent::ChatTyping {
+                                sender_id: data_encoding::HEXLOWER.encode(&indicator.node_id),
+                                display_name: indicator.display_name,
+                                typing: indicator.typing,
+                            });
                         }
                     }
                     GossipMsg::Unknown => {}

@@ -118,10 +118,19 @@ fun AppDialogs(
             onDismiss = onDismiss,
         ) { run { EngineHolder.rotateNetwork() }; onDismiss() }
         Dialog.Delete -> ConfirmDialog(
-            title = "Delete network?",
-            body = "This dissolves the network for everyone. This cannot be undone.",
+            title = if (status?.isOriginator == true) "Delete network?" else "Delete network from this device?",
+            body = if (status?.isOriginator == true)
+                "This dissolves the network for everyone. This cannot be undone."
+            else
+                "This removes your device from the network and clears its local membership. Other members will no longer see your profile.",
             onDismiss = onDismiss,
-        ) { run { EngineHolder.deleteNetwork() }; onDismiss() }
+        ) {
+            run {
+                if (status?.isOriginator == true) EngineHolder.deleteNetwork()
+                else EngineHolder.forgetNetworkOnDevice()
+            }
+            onDismiss()
+        }
         Dialog.Leave -> ConfirmDialog(
             title = "Leave network?",
             body = "This device will forget the network. You can re-join later with a ticket.",

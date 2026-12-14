@@ -20,6 +20,8 @@ use crate::roster::Id;
 
 const DOMAIN: &str = "ipn-presence-v1";
 const PROFILE_DOMAIN: &str = "ipn-profile-v1";
+const CHAT_DOMAIN: &str = "gvan-chat-v1";
+pub const MAX_CHAT_TEXT: usize = 2000;
 pub const MAX_PROFILE_NAME: usize = 32;
 pub const MAX_PROFILE_BIO: usize = 120;
 pub const MAX_PROFILE_AVATAR_BYTES: usize = 16 * 1024;
@@ -255,12 +257,85 @@ fn loc_signing_bytes(network_id: &Id, entries: &[(Id, String)], ts: u64) -> Vec<
     buf
 }
 
+/// A signed text-only chat message. Files, images, video and audio are deliberately
+/// not represented by this wire type; the network only carries bounded UTF-8 text.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChatMessage {
+    pub network_id: Id,
+    pub node_id: Id,
+    pub display_name: String,
+    pub text: String,
+    pub ts: u64,
+    pub system: bool,
+    pub signature: Vec<u8>,
+}
+
+impl ChatMessage {
+    pub fn signed(network_id: Id, key: &SigningKey, display_name: String, text: String, system: bool, ts: u64) -> Self {
+        let node_id = key.verifying_key().to_bytes();
+        let sig = key.sign(&chat_signing_bytes(&network_id, &node_id, &display_name, &text, system, ts));
+        Self { network_id, node_id, display_name, text, ts, system, signature: sig.to_bytes().to_vec() }
+    }
+
+    pub fn verify(&self, network_id: &Id) -> bool {
+        if &self.network_id != network_id || self.display_name.trim().is_empty()
+            || self.display_name.chars().count() > MAX_PROFILE_NAME
+            || self.text.trim().is_empty() || self.text.chars().count() > MAX_CHAT_TEXT { return false; }
+        let Ok(sig): Result<[u8; 64], _> = self.signature.as_slice().try_into() else { return false; };
+        let Ok(vk) = VerifyingKey::from_bytes(&self.node_id) else { return false; };
+        vk.verify_strict(&chat_signing_bytes(&self.network_id, &self.node_id, &self.display_name, &self.text, self.system, self.ts), &Signature::from_bytes(&sig)).is_ok()
+    }
+}
+
+/// A signed, ephemeral typing indicator. It is never stored as chat history.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChatTyping {
+    pub network_id: Id,
+    pub node_id: Id,
+    pub display_name: String,
+    pub typing: bool,
+    pub ts: u64,
+    pub signature: Vec<u8>,
+}
+
+impl ChatTyping {
+    pub fn signed(network_id: Id, key: &SigningKey, display_name: String, typing: bool, ts: u64) -> Self {
+        let node_id = key.verifying_key().to_bytes();
+        let sig = key.sign(&typing_signing_bytes(&network_id, &node_id, &display_name, typing, ts));
+        Self { network_id, node_id, display_name, typing, ts, signature: sig.to_bytes().to_vec() }
+    }
+
+    pub fn verify(&self, network_id: &Id) -> bool {
+        if &self.network_id != network_id || self.display_name.trim().is_empty()
+            || self.display_name.chars().count() > MAX_PROFILE_NAME { return false; }
+        let Ok(sig): Result<[u8; 64], _> = self.signature.as_slice().try_into() else { return false; };
+        let Ok(vk) = VerifyingKey::from_bytes(&self.node_id) else { return false; };
+        vk.verify_strict(&typing_signing_bytes(&self.network_id, &self.node_id, &self.display_name, self.typing, self.ts), &Signature::from_bytes(&sig)).is_ok()
+    }
+}
+
+fn chat_signing_bytes(network_id: &Id, node_id: &Id, display_name: &str, text: &str, system: bool, ts: u64) -> Vec<u8> {
+    #[derive(Serialize)] struct View<'a> { domain: &'static str, network_id: &'a Id, node_id: &'a Id, display_name: &'a str, text: &'a str, system: bool, ts: u64 }
+    let mut buf = Vec::new();
+    ciborium::into_writer(&View { domain: CHAT_DOMAIN, network_id, node_id, display_name, text, system, ts }, &mut buf).expect("serialize chat message");
+    buf
+}
+
+fn typing_signing_bytes(network_id: &Id, node_id: &Id, display_name: &str, typing: bool, ts: u64) -> Vec<u8> {
+    #[derive(Serialize)] struct View<'a> { domain: &'static str, network_id: &'a Id, node_id: &'a Id, display_name: &'a str, typing: bool, ts: u64 }
+    let mut buf = Vec::new();
+    ciborium::into_writer(&View { domain: CHAT_DOMAIN, network_id, node_id, display_name, typing, ts }, &mut buf).expect("serialize typing indicator");
+    buf
+}
+
 /// Envelope for everything sent on the presence gossip topic.
 #[derive(Serialize, Deserialize)]
 pub enum GossipMsg {
     Presence(Presence),
     Locations(Locations),
     Profile(Profile),
+    Chat(ChatMessage),
+    ChatTyping(ChatTyping),
     #[serde(other)]
     Unknown,
 }
@@ -523,6 +598,39 @@ mod tests {
         assert!(t.set_location(id, Some("Osaka, Japan".into())));
         assert!(!t.set_location(id, Some("Osaka, Japan".into())));
         assert!(t.set_location(id, None));
+    }
+
+    #[test]
+    fn chat_message_and_typing_signatures_verify() {
+        let net = [3u8; 32];
+        let k = key(9);
+        let message = ChatMessage::signed(net, &k, "Alice".into(), "Hello group".into(), false, 42);
+        assert!(message.verify(&net));
+        let typing = ChatTyping::signed(net, &k, "Alice".into(), true, 43);
+        assert!(typing.verify(&net));
+        assert!(!message.verify(&[4u8; 32]));
+        assert!(!typing.verify(&[4u8; 32]));
+    }
+
+    #[test]
+    fn chat_tampering_and_forged_identity_fail() {
+        let net = [3u8; 32];
+        let mut message = ChatMessage::signed(net, &key(9), "Alice".into(), "Hello".into(), false, 42);
+        message.text = "Forged".into();
+        assert!(!message.verify(&net));
+        let mut typing = ChatTyping::signed(net, &key(9), "Alice".into(), true, 43);
+        typing.node_id = key(10).verifying_key().to_bytes();
+        assert!(!typing.verify(&net));
+    }
+
+    #[test]
+    fn chat_bounds_reject_empty_and_oversized_payloads() {
+        let net = [3u8; 32];
+        let k = key(9);
+        assert!(!ChatMessage::signed(net, &k, "Alice".into(), "   ".into(), false, 42).verify(&net));
+        assert!(!ChatMessage::signed(net, &k, "Alice".into(), "x".repeat(MAX_CHAT_TEXT + 1), false, 42).verify(&net));
+        assert!(!ChatMessage::signed(net, &k, " ".into(), "Hello".into(), false, 42).verify(&net));
+        assert!(!ChatTyping::signed(net, &k, " ".into(), true, 42).verify(&net));
     }
 }
 

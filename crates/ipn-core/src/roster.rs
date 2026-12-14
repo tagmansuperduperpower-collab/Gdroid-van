@@ -115,7 +115,8 @@ pub enum Op {
         invite_nonce: Nonce,
         ts: u64,
     },
-    /// Revoke a single member. Originator (any target) or a Controller (Peer target).
+    /// Revoke a single member. Originator (any target), a Controller (Peer target),
+    /// or the member itself (authenticated self-leave).
     Remove { node_id: Id, ts: u64 },
     /// Promote/demote a current member in place. Originator-only.
     SetRole { node_id: Id, role: Role, ts: u64 },
@@ -301,7 +302,8 @@ impl Roster {
                 Op::Remove { node_id, .. } => {
                     let target_role = roster.members.get(node_id).map(|m| m.role);
                     let authorized = is_orig
-                        || (is_controller && target_role == Some(Role::Peer));
+                        || (is_controller && target_role == Some(Role::Peer))
+                        || (e.signer == *node_id && target_role.is_some());
                     if authorized {
                         roster.members.remove(node_id);
                         admitted_ts.remove(node_id);
@@ -717,6 +719,41 @@ mod tests {
         let mut e2 = entries.clone();
         e2.push(sign(NET, &c2, Op::Remove { node_id: id(&devo), ts: 5 }));
         assert!(Roster::build(&cfg, &e2).is_member(&id(&devo)), "Controller can't evict Controller");
+    }
+
+    #[test]
+    fn member_can_authenticated_self_leave_but_not_remove_another_member() {
+        let (cfg, _om, devo, mut entries) = setup();
+        let guest = key(3);
+        let other = key(4);
+        entries.push(add(NET, &devo, &guest, 3, Role::Peer, nonce(7), 2));
+        entries.push(add(NET, &devo, &other, 4, Role::Peer, nonce(7), 3));
+
+        let mut self_leave = entries.clone();
+        self_leave.push(sign(
+            NET,
+            &guest,
+            Op::Remove {
+                node_id: id(&guest),
+                ts: 4,
+            },
+        ));
+        let roster = Roster::build(&cfg, &self_leave);
+        assert!(!roster.is_member(&id(&guest)), "authenticated self-leave is accepted");
+        assert!(roster.is_member(&id(&other)), "self-leave does not affect other members");
+
+        let mut forged_leave = entries;
+        forged_leave.push(sign(
+            NET,
+            &guest,
+            Op::Remove {
+                node_id: id(&other),
+                ts: 4,
+            },
+        ));
+        let roster = Roster::build(&cfg, &forged_leave);
+        assert!(roster.is_member(&id(&guest)));
+        assert!(roster.is_member(&id(&other)), "guest cannot remove another member");
     }
 
     #[test]

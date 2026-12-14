@@ -123,6 +123,13 @@ object EngineHolder {
     private var pendingTun: Pair<String, Int>? = null
 
     data class PendingJoin(val nodeId: String, val hostname: String, val sas: List<String>)
+    data class ChatItem(val senderId: String, val displayName: String, val text: String, val timestamp: Long, val system: Boolean)
+
+    private val _chatMessages = MutableStateFlow<List<ChatItem>>(emptyList())
+    val chatMessages: StateFlow<List<ChatItem>> = _chatMessages.asStateFlow()
+
+    private val _typingUsers = MutableStateFlow<Map<String, String>>(emptyMap())
+    val typingUsers: StateFlow<Map<String, String>> = _typingUsers.asStateFlow()
 
     /** App-private internal storage for `node.key`, `network.cbor`, `docs/`, `blobs/`,
      * `secrets/`. Not world-readable, so file-backed secrets are acceptable here. */
@@ -190,6 +197,15 @@ object EngineHolder {
 
             override fun onVoicePacket(peerId: String, payload: ByteArray) {
                 VoiceChat.receiveFromPeer(peerId, payload)
+            }
+
+            override fun onChatMessage(senderId: String, displayName: String, text: String, timestamp: ULong, system: Boolean) {
+                _chatMessages.value = (_chatMessages.value + ChatItem(senderId, displayName, text, timestamp.toLong(), system)).takeLast(300)
+            }
+
+            override fun onChatTyping(senderId: String, displayName: String, typing: Boolean) {
+                _typingUsers.value = if (typing) _typingUsers.value + (senderId to displayName)
+                else _typingUsers.value - senderId
             }
         }
         try {
@@ -286,6 +302,8 @@ object EngineHolder {
         _needsVpnConsent.value = false
         _running.value = false
         _status.value = null
+        _chatMessages.value = emptyList()
+        _typingUsers.value = emptyMap()
     }
 
     fun isStarted(): Boolean = engine != null
@@ -437,6 +455,9 @@ object EngineHolder {
         requireEngine().leaveNetwork()
     }
 
+    /** Guest-safe "delete network" action: forget this device's membership only. */
+    suspend fun forgetNetworkOnDevice() = leaveNetwork()
+
     suspend fun setOnline(online: Boolean) = io {
         userWantsOnline = online
         requireEngine().setOnline(online)
@@ -446,6 +467,17 @@ object EngineHolder {
     fun broadcastVoice(payload: ByteArray) {
         runCatching { requireEngine().broadcastVoice(payload) }
             .onFailure { emit("Voice chat send failed: ${it.message}") }
+    }
+
+    /** Send text only; there are intentionally no file/photo/video/audio send APIs. */
+    fun sendChatMessage(text: String) {
+        runCatching { requireEngine().sendChatMessage(text) }
+            .onFailure { emit("Chat message failed: ${it.message}") }
+    }
+
+    fun setChatTyping(typing: Boolean) {
+        runCatching { requireEngine().setChatTyping(typing) }
+            .onFailure { Log.w(TAG, "typing indicator failed", it) }
     }
 
     suspend fun deleteNetwork() = io { requireEngine().deleteNetwork() }
