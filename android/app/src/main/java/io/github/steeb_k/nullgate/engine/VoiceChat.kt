@@ -361,19 +361,24 @@ object VoiceChat {
     /** Mark a remote member as speaking until their next quiet window. */
     fun receiveFromPeer(peerId: String, payload: ByteArray) {
         if (!_active.value || payload.size != FRAME_BYTES) return
-        if (averageLevel(payload) <= 260) return
-        val now = System.currentTimeMillis()
-        peerActivity[peerId] = now
-        _speakingPeers.value = peerActivity.keys.toSet()
-        if (speakingCleanupJob?.isActive != true) {
-            speakingCleanupJob = scope.launch {
-                while (_active.value && peerActivity.isNotEmpty()) {
-                    delay(100)
-                    val cutoff = System.currentTimeMillis() - 420
-                    peerActivity.entries.removeIf { it.value < cutoff }
-                    _speakingPeers.value = peerActivity.keys.toSet()
+        // Play every frame. Gating playback on a loudness threshold dropped quiet
+        // speech mid-sentence (the "voice cuts out / sounds broken" reports); the
+        // level is only a hint for the "who is speaking" indicator.
+        val speaking = averageLevel(payload) > 260
+        if (speaking) {
+            val now = System.currentTimeMillis()
+            peerActivity[peerId] = now
+            _speakingPeers.value = peerActivity.keys.toSet()
+            if (speakingCleanupJob?.isActive != true) {
+                speakingCleanupJob = scope.launch {
+                    while (_active.value && peerActivity.isNotEmpty()) {
+                        delay(100)
+                        val cutoff = System.currentTimeMillis() - 420
+                        peerActivity.entries.removeIf { it.value < cutoff }
+                        _speakingPeers.value = peerActivity.keys.toSet()
+                    }
+                    _speakingPeers.value = emptySet()
                 }
-                _speakingPeers.value = emptySet()
             }
         }
         receive(payload)

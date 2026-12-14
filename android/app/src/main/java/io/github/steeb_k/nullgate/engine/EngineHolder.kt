@@ -470,20 +470,41 @@ object EngineHolder {
 
     /** Send one authenticated voice frame through the current mesh. */
     fun broadcastVoice(payload: ByteArray) {
-        runCatching { requireEngine().broadcastVoice(payload) }
-            .onFailure { emit("Voice chat send failed: ${it.message}") }
+        // At most one frame in flight: the UniFFI call blocks on the datagram
+        // send, and the capture loop must never wait on the radio (it would drop
+        // microphone frames and smear the audio). Sending from the audio thread
+        // synchronously was also the reason the mic read stalled on a slow link.
+        if (!voiceInFlight.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                runCatching { requireEngine().broadcastVoice(payload) }
+                    .onFailure { emit("Voice chat send failed: ${it.message}") }
+            } finally {
+                voiceInFlight.set(false)
+            }
+        }
     }
 
     /** Send text only; there are intentionally no file/photo/video/audio send APIs. */
     fun sendChatMessage(text: String) {
-        runCatching { requireEngine().sendChatMessage(text) }
-            .onFailure { emit("Chat message failed: ${it.message}") }
+        // The call blocks while gossip broadcasts, so it belongs off the Compose
+        // thread: running it inline froze the input and made a slow radio look
+        // like "chat is broken".
+        scope.launch {
+            runCatching { requireEngine().sendChatMessage(text) }
+                .onFailure { emit("Chat message failed: ${it.message}") }
+        }
     }
 
     fun setChatTyping(typing: Boolean) {
-        runCatching { requireEngine().setChatTyping(typing) }
-            .onFailure { Log.w(TAG, "typing indicator failed", it) }
+        // Called on every keystroke; it must not block the text field.
+        scope.launch {
+            runCatching { requireEngine().setChatTyping(typing) }
+                .onFailure { Log.w(TAG, "typing indicator failed", it) }
+        }
     }
+
+    private val voiceInFlight = AtomicBoolean(false)
 
     suspend fun deleteNetwork() = io { requireEngine().deleteNetwork() }
     suspend fun rotateNetwork(): String = io { requireEngine().rotateNetwork() }
