@@ -27,6 +27,7 @@ pub mod relays;
 pub mod roster;
 pub mod router;
 pub mod secrets;
+pub mod social;
 pub mod tun_device;
 
 use std::sync::OnceLock;

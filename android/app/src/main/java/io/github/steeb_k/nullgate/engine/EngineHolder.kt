@@ -53,10 +53,7 @@ object EngineHolder {
     private val _status = MutableStateFlow<NetworkStatus?>(null)
     val status: StateFlow<NetworkStatus?> = _status.asStateFlow()
 
-    /** Local-only identities shown in the Gdroid van UI; never sent through Rust. */
-    private val _profiles = MutableStateFlow<List<LocalProfile>>(emptyList())
-    val profiles: StateFlow<List<LocalProfile>> = _profiles.asStateFlow()
-
+    /** The one local profile. Only its display name, bio and avatar are published. */
     private val _activeProfile = MutableStateFlow(LocalProfile())
     val activeProfile: StateFlow<LocalProfile> = _activeProfile.asStateFlow()
 
@@ -124,7 +121,15 @@ object EngineHolder {
     private var pendingTun: Pair<String, Int>? = null
 
     data class PendingJoin(val nodeId: String, val hostname: String, val sas: List<String>)
-    data class ChatItem(val senderId: String, val displayName: String, val text: String, val timestamp: Long, val system: Boolean)
+    data class ChatItem(
+        val senderId: String,
+        val displayName: String,
+        val text: String,
+        val timestamp: Long,
+        val system: Boolean,
+    ) {
+        val key: String get() = "$senderId-$timestamp-${text.hashCode()}"
+    }
 
     private val _chatMessages = MutableStateFlow<List<ChatItem>>(emptyList())
     val chatMessages: StateFlow<List<ChatItem>> = _chatMessages.asStateFlow()
@@ -171,7 +176,7 @@ object EngineHolder {
         if (engine != null) return true
         val appCtx = context.applicationContext
         val data = dataDir(appCtx).absolutePath
-        publishProfiles(LocalProfileStore.load(appCtx))
+        _activeProfile.value = LocalProfileStore.load(appCtx)
         val name = deviceName(appCtx)
         Log.i(TAG, "starting engine data=$data name=$name")
         val listener = object : EventListener {
@@ -201,7 +206,14 @@ object EngineHolder {
             }
 
             override fun onChatMessage(senderId: String, displayName: String, text: String, timestamp: ULong, system: Boolean) {
-                _chatMessages.value = (_chatMessages.value + ChatItem(senderId, displayName, text, timestamp.toLong(), system)).takeLast(300)
+                val item = ChatItem(senderId, displayName, text, timestamp.toLong(), system)
+                val current = _chatMessages.value
+                if (current.any { it.key == item.key }) return
+                // History replay can deliver earlier messages after newer ones;
+                // keep the list in time order while preserving arrival order for ties.
+                _chatMessages.value = (current + item)
+                    .sortedBy { it.timestamp }
+                    .takeLast(300)
             }
 
             override fun onChatTyping(senderId: String, displayName: String, typing: Boolean) {
@@ -545,12 +557,14 @@ object EngineHolder {
     suspend fun setHidden(hidden: Boolean) = io { requireEngine().setHidden(hidden) }
     /** Save locally, then publish the active profile through authenticated P2P gossip. */
     fun saveProfile(context: Context, profile: LocalProfile) {
-        val snapshot = LocalProfileStore.upsert(context, profile)
-        publishProfiles(snapshot)
-        publishSharedProfile(snapshot.active)
+        val saved = LocalProfileStore.save(context, profile)
+        _activeProfile.value = saved
+        publishSharedProfile(saved)
     }
 
     private fun publishSharedProfile(profile: LocalProfile) {
+        // Nothing to share until the user has chosen a display name.
+        if (profile.displayName.trim().isEmpty()) return
         scope.launch {
             val bytes = profile.avatarBase64?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() }
             runCatching { requireEngine().setSharedProfile(profile.displayName, profile.bio, bytes) }
@@ -586,11 +600,6 @@ object EngineHolder {
 
     private fun clearPending(nodeId: String) {
         _pendingJoins.value = _pendingJoins.value.filterNot { it.nodeId == nodeId }
-    }
-
-    private fun publishProfiles(snapshot: LocalProfileSnapshot) {
-        _profiles.value = snapshot.profiles
-        _activeProfile.value = snapshot.active
     }
 
     private suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }

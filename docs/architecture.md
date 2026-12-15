@@ -485,3 +485,22 @@ another VPN takes over, Android calls `onRevoke`; rather than sit connected with
 and auto-resumes from the `NetworkMonitor` once the foreign VPN is gone — gated on a "user wants
 online" flag so a deliberate offline is never overridden. Because these are executable-command-free,
 per-user concerns they stay in the GUI/service layer, not the engine.
+
+
+## Rebuilt social layer (profiles + chat)
+
+Profiles and chat no longer travel over iroh-gossip or through the presence tracker. A new
+self-contained module (`ipn-core/src/social.rs`) defines signed, bounded v2 payloads
+(`ProfileCard`, `ChatText`, `TypingState`) wrapped in `SocialFrame` and carried as
+length-prefixed CBOR on short-lived bi-streams of the already-authenticated mesh connection.
+Every mesh control stream uses one `MeshControl` envelope (social frames + presence/location
+gossip messages) written with `write_msg`/`read_msg`; the earlier hotfix wrote raw CBOR while
+the reader consumed a 4-byte length prefix, so all mesh control frames were dropped.
+
+On connect, each side sends `SyncRequest`, its current profile card, and its bounded chat
+backlog; a 15 s tick resend self-heals a missed profile, and profile revisions are wall-clock
+based so they keep increasing across restarts. The receiver authenticates the sender from the
+mesh handshake, checks roster membership and signature, binds `node_id` to the connection peer,
+and derives Host/Guest from the roster address (.2 is Host) instead of trusting a field in the
+profile. `SocialBook` keeps the latest remote profile per member, de-duplicates chat by
+`(sender, timestamp, text)`, and keeps the last 100 messages for replay.

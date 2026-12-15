@@ -43,9 +43,10 @@ use crate::network::{
 use crate::node::IrohNode;
 #[cfg(not(target_os = "android"))]
 use crate::presence::Locations;
-use crate::presence::{
-    ChatMessage, ChatTyping, GossipMsg, Presence, PresenceTracker, Profile, MAX_CHAT_TEXT,
-    MAX_PROFILE_AVATAR_BYTES, MAX_PROFILE_NAME,
+use crate::presence::{GossipMsg, Presence, PresenceTracker};
+use crate::social::{
+    ChatText, LocalProfile, ProfileCard, SocialBook, SocialFrame, TypingState, MAX_CHAT_TEXT,
+    MAX_PROFILE_AVATAR_BYTES, MAX_PROFILE_BIO, MAX_PROFILE_NAME,
 };
 use crate::roster::{now_ms, sign, Config, Id, InviteCheck, InviteKind, Nonce, Op, Role, Roster};
 use crate::router::{clamp_tcp_mss, dst_ipv4, is_own_underlay, RouteTable};
@@ -67,6 +68,22 @@ const JOIN_ALPN: &[u8] = b"ipn/join/0";
 /// admission performed by the mesh handshake.
 const VOICE_MAGIC: &[u8] = b"GVANVOICE1";
 const CONFIG_FILE: &str = "network.cbor";
+
+/// Rebuilt social control envelope. Every control frame on a mesh bi-stream is
+/// length-prefixed CBOR (see [`write_msg`]/[`read_msg`]). The previous hotfix
+/// wrote raw CBOR and the reader expected a 4-byte length, so every chat and
+/// profile frame was silently discarded — the mesh channel now uses the same
+/// framing as the admission handshake.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+enum MeshControl {
+    Gossip(GossipMsg),
+    Social(SocialFrame),
+}
+
+/// Re-announce our profile on the mesh at this cadence as a self-heal in case a
+/// connection was replaced right as a frame was sent. Profile changes and new
+/// connections send immediately.
+const PROFILE_RESEND_MS: u64 = 15_000;
 
 /// How often (ms) to re-seed the roster-doc live-sync gossip swarm as a periodic
 /// self-heal, independent of membership changes. A membership change re-seeds
@@ -468,8 +485,13 @@ struct Inner {
     last_demand_kick: AtomicU64,
     device_key: SigningKey,
     my_id: Id,
-    shared_profile: StdRwLock<Option<(String, String, String, Option<Vec<u8>>)>>,
+    /// This device's saved profile (local state; signed and broadcast on demand).
+    my_profile: StdRwLock<Option<LocalProfile>>,
     profile_revision: AtomicU64,
+    /// Remote profiles, duplicate-chat guard and bounded history (rebuilt social layer).
+    social: StdMutex<SocialBook>,
+    /// Last time (ms) the tick re-announced our profile on live mesh links.
+    last_profile_broadcast: AtomicU64,
     data_dir: PathBuf,
     state: Mutex<State>,
     events: broadcast::Sender<EngineEvent>,
@@ -585,11 +607,6 @@ struct Inner {
     /// discovery has no entry for the peer (no internet, relay unreachable, or a
     /// stale ticket address), instead of dialing by NodeId alone.
     known_addrs: StdMutex<HashMap<Id, Vec<TransportAddr>>>,
-    /// Recently-delivered chat messages `(author, ts, text)`, so a message that
-    /// arrives over both the mesh control channel and the gossip fallback is
-    /// surfaced to the UI once. Bounded; cleared wholesale when it grows past a
-    /// few hundred entries.
-    seen_chat: StdMutex<std::collections::HashSet<(Id, u64, String)>>,
     /// Wall-clock (ms) of the last recovery burst (see [`RECOVERY_BURST_COOLDOWN_MS`]).
     last_recovery_burst: AtomicU64,
     /// Counters behind the periodic `net-stats` line (see [`NetCounters`]).
@@ -654,8 +671,10 @@ impl Engine {
             last_demand_kick: AtomicU64::new(0),
             device_key,
             my_id,
-            shared_profile: StdRwLock::new(None),
+            my_profile: StdRwLock::new(None),
             profile_revision: AtomicU64::new(0),
+            social: StdMutex::new(SocialBook::default()),
+            last_profile_broadcast: AtomicU64::new(0),
             data_dir,
             state: Mutex::new(State {
                 config: None,
@@ -697,7 +716,6 @@ impl Engine {
             force_recover: AtomicBool::new(false),
             dial_backoff: StdMutex::new(HashMap::new()),
             known_addrs: StdMutex::new(HashMap::new()),
-            seen_chat: StdMutex::new(std::collections::HashSet::new()),
             last_recovery_burst: AtomicU64::new(0),
             stats: NetCounters::default(),
             relay_settings: StdRwLock::new(relay_settings),
@@ -773,8 +791,9 @@ impl Engine {
         Ok(())
     }
 
-    /// Broadcast one bounded text-only chat message to every current member.
-    /// The authenticated private gossip topic carries no file, media or voice payload.
+    /// Rebuilt chat: sign one bounded text message, queue it in the bounded
+    /// history (so a temporarily disconnected member gets it on reconnect), and
+    /// send it over every live mesh connection.
     pub async fn broadcast_chat_message(&self, text: String) -> Result<()> {
         let text = text.trim().to_string();
         anyhow::ensure!(!text.is_empty(), "chat message can't be empty");
@@ -782,89 +801,68 @@ impl Engine {
             text.chars().count() <= MAX_CHAT_TEXT,
             "chat message is limited to 2000 characters"
         );
-        let (net_id, sender, display_name) = {
+        let net_id = {
             let st = self.inner.state.lock().await;
-            let cfg = st.config.as_ref().context("no network")?;
-            let name = self
-                .inner
-                .shared_profile
-                .read()
-                .unwrap()
+            st.config
                 .as_ref()
-                .map(|(_, name, _, _)| name.clone())
-                .filter(|name| !name.trim().is_empty())
-                .unwrap_or_else(|| {
-                    format!(
-                        "Member-{}",
-                        data_encoding::HEXLOWER.encode(&self.inner.my_id)[..8].to_string()
-                    )
-                });
-            (cfg.secret().network_id(), st.gossip_sender.clone(), name)
+                .context("no network")?
+                .secret()
+                .network_id()
         };
-        let message = ChatMessage::signed(
-            net_id,
-            &self.inner.device_key,
-            display_name.clone(),
-            text.clone(),
-            false,
-            now_ms(),
-        );
-        let mut buf = Vec::new();
-        ciborium::into_writer(&GossipMsg::Chat(message), &mut buf).expect("serialize chat message");
-        let bytes = Bytes::from(buf);
-        // Primary path: the authenticated member connections (works across
-        // networks/relays regardless of whether iroh-gossip found a neighbor).
-        mesh_broadcast_control(&self.inner, bytes.clone()).await;
-        // Fallback/compat: the gossip topic.
-        if let Some(sender) = sender {
-            let _ = sender.broadcast(bytes).await;
-        }
+        let display_name = my_display_name(&self.inner);
+        // Ensure a unique (sender, ts, text) key even for rapid repeated sends.
+        let mut ts = now_ms();
+        let message = loop {
+            let candidate = ChatText::signed(
+                net_id,
+                &self.inner.device_key,
+                display_name.clone(),
+                text.clone(),
+                ts,
+            );
+            if self.inner.social.lock().unwrap().accept_chat(&candidate) {
+                break candidate;
+            }
+            ts = ts.saturating_add(1);
+        };
+        let sent = mesh_broadcast_control(
+            &self.inner,
+            MeshControl::Social(SocialFrame::Chat(message.clone())),
+        )
+        .await;
+        tracing::debug!("chat message queued (live mesh connections: {sent})");
         let _ = self.inner.events.send(EngineEvent::ChatMessage {
             sender_id: data_encoding::HEXLOWER.encode(&self.inner.my_id),
             display_name,
             text,
-            timestamp: now_ms(),
+            timestamp: ts,
             system: false,
         });
         Ok(())
     }
 
-    /// Broadcast a short-lived typing state to current members.
+    /// Broadcast a short-lived typing state over the live mesh connections.
     pub async fn broadcast_chat_typing(&self, typing: bool) -> Result<()> {
-        let (net_id, sender, display_name) = {
+        let net_id = {
             let st = self.inner.state.lock().await;
-            let cfg = st.config.as_ref().context("no network")?;
-            let name = self
-                .inner
-                .shared_profile
-                .read()
-                .unwrap()
+            st.config
                 .as_ref()
-                .map(|(_, name, _, _)| name.clone())
-                .filter(|name| !name.trim().is_empty())
-                .unwrap_or_else(|| {
-                    format!(
-                        "Member-{}",
-                        data_encoding::HEXLOWER.encode(&self.inner.my_id)[..8].to_string()
-                    )
-                });
-            (cfg.secret().network_id(), st.gossip_sender.clone(), name)
+                .context("no network")?
+                .secret()
+                .network_id()
         };
-        let indicator = ChatTyping::signed(
+        let indicator = TypingState::signed(
             net_id,
             &self.inner.device_key,
-            display_name,
+            my_display_name(&self.inner),
             typing,
             now_ms(),
         );
-        let mut buf = Vec::new();
-        ciborium::into_writer(&GossipMsg::ChatTyping(indicator), &mut buf)
-            .expect("serialize typing indicator");
-        let bytes = Bytes::from(buf);
-        mesh_broadcast_control(&self.inner, bytes.clone()).await;
-        if let Some(sender) = sender {
-            let _ = sender.broadcast(bytes).await;
-        }
+        mesh_broadcast_control(
+            &self.inner,
+            MeshControl::Social(SocialFrame::Typing(indicator)),
+        )
+        .await;
         Ok(())
     }
 
@@ -877,8 +875,15 @@ impl Engine {
             Pace::Interactive => 0,
             Pace::Background => 1,
         };
-        if self.inner.pace.swap(v, Ordering::Relaxed) != v {
+        let previous = self.inner.pace.swap(v, Ordering::Relaxed);
+        if previous != v {
             tracing::info!("maintenance pace -> {pace:?}");
+            // Returning to the foreground is the user actively opening the app:
+            // drop any long background dial backoff (up to 5 minutes) so missing
+            // members are retried on the very next tick instead of looking stuck.
+            if v == 0 {
+                self.inner.dial_backoff.lock().unwrap().clear();
+            }
         }
         self.inner.tick_notify.notify_one();
     }
@@ -1844,8 +1849,9 @@ impl Engine {
     /// Rename the network. The name is shared: it's published to the signed roster
     /// (any current member may set it, last-writer-wins) so every device converges
     /// to the same name.
-    /// Publish this device's authenticated shared profile to current network members.
-    /// Host/Guest is derived from network lifecycle and cannot be selected by the UI.
+    /// Rebuilt profile: save the local profile (even before a network exists) and
+    /// publish a signed [`ProfileCard`] over every live mesh connection. Host or
+    /// Guest is derived by receivers from the roster, never trusted from the wire.
     pub async fn set_shared_profile(
         &self,
         display_name: String,
@@ -1856,7 +1862,8 @@ impl Engine {
         if name.is_empty() || name.chars().count() > MAX_PROFILE_NAME {
             bail!("profile name must be 1..32 characters");
         }
-        if bio.chars().count() > crate::presence::MAX_PROFILE_BIO {
+        let bio = bio.trim().to_string();
+        if bio.chars().count() > MAX_PROFILE_BIO {
             bail!("profile bio is limited to 120 characters");
         }
         if avatar
@@ -1865,59 +1872,29 @@ impl Engine {
         {
             bail!("profile picture is limited to 16 KiB");
         }
-        // Remember the profile even when there is no live network yet — the
-        // maintenance tick re-announces it as soon as one is up. Requiring an
-        // active network here silently dropped a profile saved before joining /
-        // creating (the common case right after a first install), so peers kept
-        // showing an empty card until the editor was opened and saved again.
-        let kind = {
-            let st = self.inner.state.lock().await;
-            st.config
-                .as_ref()
-                .map(|cfg| {
-                    if cfg.originator_secret.is_some() {
-                        "host"
-                    } else {
-                        "guest"
-                    }
-                })
-                .unwrap_or("guest")
-                .to_string()
-        };
-        let bio = bio.trim().to_string();
-        // Revisions must keep increasing across app restarts: the in-memory
-        // counter resets to 0, and a peer that already stored revision N rejects
-        // anything <= N. A wall-clock revision is always newer than the previous
-        // run's.
+        // Revisions are wall-clock based so they keep increasing across restarts.
         let now = now_ms();
         let prev = self.inner.profile_revision.load(Ordering::SeqCst);
         let revision = now.max(prev.saturating_add(1));
         self.inner.profile_revision.store(revision, Ordering::SeqCst);
-        *self.inner.shared_profile.write().unwrap() =
-            Some((kind.clone(), name.clone(), bio.clone(), avatar.clone()));
-        let target = {
+        *self.inner.my_profile.write().unwrap() = Some(LocalProfile {
+            display_name: name,
+            bio,
+            avatar,
+            revision,
+        });
+        let target_net = {
             let st = self.inner.state.lock().await;
-            st.config
-                .as_ref()
-                .map(|cfg| (cfg.secret().network_id(), st.gossip_sender.clone()))
+            st.config.as_ref().map(|cfg| cfg.secret().network_id())
         };
-        if let Some((net_id, sender)) = target {
-            let p = Profile::signed(
-                net_id,
-                &self.inner.device_key,
-                kind,
-                name,
-                bio,
-                avatar,
-                revision,
-                now,
-            );
-            let mut buf = Vec::new();
-            ciborium::into_writer(&GossipMsg::Profile(p), &mut buf).expect("serialize profile");
-            let bytes = Bytes::from(buf);
-            mesh_broadcast_control(&self.inner, bytes.clone()).await;
-            if let Some(sender) = sender {
-                let _ = sender.broadcast(bytes).await;
+        if let Some(net_id) = target_net {
+            if let Some(card) = my_profile_card(&self.inner, &net_id) {
+                let sent = mesh_broadcast_control(
+                    &self.inner,
+                    MeshControl::Social(SocialFrame::Profile(card)),
+                )
+                .await;
+                tracing::debug!("profile announcement queued (live mesh connections: {sent})");
             }
         }
         let _ = self.inner.events.send(EngineEvent::Changed);
@@ -1954,9 +1931,14 @@ impl Engine {
         let self_addr = self.inner.node().addr();
         let (self_local, self_public) = split_local_public(self_addr.ip_addrs().copied());
         let is_orig = cfg.originator_secret.is_some();
+        let my_profile = self.inner.my_profile.read().unwrap().clone();
+        let social = self.inner.social.lock().unwrap();
+        let host_ip = first_host(cfg.subnet());
         let mut members = Vec::new();
         for (id, m) in st.roster.members() {
             let ps = st.presence.get(id);
+            let is_host = m.virtual_ip.octets() == host_ip;
+            let profile_kind = if is_host { "host" } else { "guest" }.to_string();
             let is_self = *id == self.inner.my_id;
             let node_hex = data_encoding::HEXLOWER.encode(id);
             // Per-device flags: self reads its own live toggles; others come from
@@ -2010,51 +1992,26 @@ impl Engine {
                 access_disabled,
                 hidden,
                 profile_kind: if is_self {
-                    self.inner
-                        .shared_profile
-                        .read()
-                        .unwrap()
-                        .as_ref()
-                        .map(|p| p.0.clone())
-                        .or_else(|| {
-                            Some(if is_orig {
-                                "host".into()
-                            } else {
-                                "guest".into()
-                            })
-                        })
+                    // Host is always the network's .2 address; role is derived,
+                    // never chosen in the editor.
+                    Some(profile_kind.clone())
                 } else {
-                    ps.and_then(|p| p.profile_kind.clone())
+                    social.profile(id).map(|_| profile_kind.clone())
                 },
                 profile_name: if is_self {
-                    self.inner
-                        .shared_profile
-                        .read()
-                        .unwrap()
-                        .as_ref()
-                        .map(|p| p.1.clone())
+                    my_profile.as_ref().map(|p| p.display_name.clone())
                 } else {
-                    ps.and_then(|p| p.profile_name.clone())
+                    social.profile(id).map(|p| p.display_name.clone())
                 },
                 profile_bio: if is_self {
-                    self.inner
-                        .shared_profile
-                        .read()
-                        .unwrap()
-                        .as_ref()
-                        .map(|p| p.2.clone())
+                    my_profile.as_ref().map(|p| p.bio.clone())
                 } else {
-                    ps.and_then(|p| p.profile_bio.clone())
+                    social.profile(id).map(|p| p.bio.clone())
                 },
                 profile_avatar: if is_self {
-                    self.inner
-                        .shared_profile
-                        .read()
-                        .unwrap()
-                        .as_ref()
-                        .and_then(|p| p.3.clone())
+                    my_profile.as_ref().and_then(|p| p.avatar.clone())
                 } else {
-                    ps.and_then(|p| p.profile_avatar.clone())
+                    social.profile(id).and_then(|p| p.avatar.clone())
                 },
                 node_id: node_hex,
             });
@@ -2230,86 +2187,6 @@ async fn apply_control_msg(ti: &Arc<Inner>, net_id: &Id, originator_id: &Id, msg
                 }
             }
         }
-        GossipMsg::Profile(p) => {
-            if p.verify(net_id) && p.node_id != ti.my_id {
-                let allowed = {
-                    let st = ti.state.lock().await;
-                    st.roster.member(&p.node_id).is_some()
-                };
-                // The originator master key is not a network member's
-                // device key.  Comparing p.node_id with originator_id
-                // therefore rejected every legitimate host profile on
-                // guests.  The genesis host is assigned the first usable
-                // address (.2); use that roster fact to distinguish it
-                // from ticket-joined devices while still requiring the
-                // profile's own signature and roster membership above.
-                let lifecycle_kind_ok = {
-                    let st = ti.state.lock().await;
-                    let host_ip = first_host(Ipv4Addr::from(
-                        st.config.as_ref().map(|c| c.subnet).unwrap_or([0, 0, 0, 0]),
-                    ));
-                    st.roster.member(&p.node_id).is_some_and(|m| {
-                        (m.virtual_ip.octets() == host_ip && p.kind == "host")
-                            || (m.virtual_ip.octets() != host_ip && p.kind == "guest")
-                    })
-                };
-                if allowed && lifecycle_kind_ok {
-                    let mut st = ti.state.lock().await;
-                    let changed = st.presence.record_profile(
-                        p.node_id,
-                        p.kind,
-                        p.display_name,
-                        p.bio,
-                        p.avatar,
-                        p.revision,
-                    );
-                    drop(st);
-                    if changed {
-                        let _ = ti.events.send(EngineEvent::Changed);
-                    }
-                }
-            }
-        }
-        GossipMsg::Chat(chat) => {
-            // The same message can arrive twice (mesh control channel and the
-            // gossip fallback); show it to the UI only once.
-            let fresh = {
-                let mut seen = ti.seen_chat.lock().unwrap();
-                if seen.len() > 512 {
-                    seen.clear();
-                }
-                seen.insert((chat.node_id, chat.ts, chat.text.clone()))
-            };
-            if !fresh {
-                return;
-            }
-            let allowed = {
-                let st = ti.state.lock().await;
-                st.roster.member(&chat.node_id).is_some()
-            };
-            if allowed && chat.node_id != ti.my_id && chat.verify(net_id) {
-                let _ = ti.events.send(EngineEvent::ChatMessage {
-                    sender_id: data_encoding::HEXLOWER.encode(&chat.node_id),
-                    display_name: chat.display_name,
-                    text: chat.text,
-                    timestamp: chat.ts,
-                    system: chat.system,
-                });
-            }
-        }
-        GossipMsg::ChatTyping(indicator) => {
-            let allowed = {
-                let st = ti.state.lock().await;
-                st.roster.member(&indicator.node_id).is_some()
-            };
-            if allowed && indicator.node_id != ti.my_id && indicator.verify(net_id) {
-                let _ = ti.events.send(EngineEvent::ChatTyping {
-                    sender_id: data_encoding::HEXLOWER.encode(&indicator.node_id),
-                    display_name: indicator.display_name,
-                    typing: indicator.typing,
-                });
-            }
-        }
         GossipMsg::Unknown => {}
         GossipMsg::Locations(loc) => {
             // Trust only the originator's signed location assertions.
@@ -2459,6 +2336,8 @@ async fn soft_disconnect(inner: &Arc<Inner>) {
     #[cfg(target_os = "android")]
     let _ = inner.events.send(EngineEvent::TunTeardownRequired);
     inner.was_member.store(false, Ordering::SeqCst);
+    inner.social.lock().unwrap().clear_remote();
+    inner.last_profile_broadcast.store(0, Ordering::SeqCst);
     inner.conntrack.clear();
     *inner.routes.write().unwrap() = RouteTable::default();
     let conns: Vec<Connection> = {
@@ -2807,41 +2686,29 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
                 now_ms(),
             );
             let mut buf = Vec::new();
-            let _ = ciborium::into_writer(&GossipMsg::Presence(p), &mut buf);
+            let _ = ciborium::into_writer(&GossipMsg::Presence(p.clone()), &mut buf);
             let bytes = Bytes::from(buf);
-            let _ = sender.broadcast(bytes.clone()).await;
-            mesh_broadcast_control(inner, bytes).await;
+            let _ = sender.broadcast(bytes).await;
+            // Also carry presence over the authenticated mesh link; this works
+            // across carrier NATs even when the gossip swarm never connects.
+            mesh_broadcast_control(inner, MeshControl::Gossip(GossipMsg::Presence(p))).await;
         }
-        let shared_profile = inner.shared_profile.read().unwrap().clone();
-        if let Some((_stored_kind, name, bio, avatar)) = shared_profile {
-            // Derive the role at broadcast time: a profile saved before this
-            // device created its network was stored as a guest, and the receiving
-            // side rejects a "guest" claim from the originator (and vice versa).
-            let kind = if cfg.originator_secret.is_some() {
-                "host"
-            } else {
-                "guest"
-            }
-            .to_string();
-            let rev = inner.profile_revision.load(Ordering::Relaxed);
-            if rev > 0 && (due_presence || now_coarse % 60_000 < 3_000) {
-                let profile = Profile::signed(
-                    cfg.secret().network_id(),
-                    &inner.device_key,
-                    kind,
-                    name,
-                    bio,
-                    avatar,
-                    rev,
-                    now_ms(),
-                );
-                let mut buf = Vec::new();
-                let _ = ciborium::into_writer(&GossipMsg::Profile(profile), &mut buf);
-                if buf.len() <= 20 * 1024 {
-                    let bytes = Bytes::from(buf);
-                    let _ = sender.broadcast(bytes.clone()).await;
-                    mesh_broadcast_control(inner, bytes).await;
-                }
+        // Profile self-heal on live mesh links: only every PROFILE_RESEND_MS, and
+        // never on the chat path (profiles are pushed immediately on change and
+        // on every new connection, then re-confirmed at this slow cadence).
+        let now = now_ms();
+        if now.saturating_sub(inner.last_profile_broadcast.load(Ordering::Relaxed))
+            >= PROFILE_RESEND_MS
+        {
+            if let Some(card) = my_profile_card(inner, &cfg.secret().network_id()) {
+                inner
+                    .last_profile_broadcast
+                    .store(now, Ordering::Relaxed);
+                mesh_broadcast_control(
+                    inner,
+                    MeshControl::Social(SocialFrame::Profile(card)),
+                )
+                .await;
             }
         }
 
@@ -3600,13 +3467,12 @@ async fn register_mesh(inner: &Arc<Inner>, peer: Id, conn: Connection) {
         });
     }
 
-    // Control plane over the mesh connection: presence, profile, chat and typing
-    // travel as framed `GossipMsg` values on short-lived bi-streams. iroh-gossip
-    // needs its own ALPN connection, dialed by NodeId through discovery, which
-    // often never comes up between devices on different networks (far apart,
-    // carrier NAT / relay-only); the mesh connection is already authenticated and
-    // has a working path, so carrying control messages on it makes chat and
-    // profiles work at any distance.
+    // Control plane over the mesh connection. Every frame is a length-prefixed
+    // `MeshControl` value: rebuilt social frames (profile/chat/typing/history)
+    // plus the presence/location gossip messages as a mesh-carried fallback.
+    // iroh-gossip needs a separate ALPN connection dialed through discovery that
+    // often never forms across carrier NATs, while this mesh connection is
+    // already authenticated and has a working direct/relay path.
     {
         let inner = inner.clone();
         let conn = conn.clone();
@@ -3616,23 +3482,45 @@ async fn register_mesh(inner: &Arc<Inner>, peer: Id, conn: Connection) {
                     break;
                 };
                 let inner = inner.clone();
+                let conn = conn.clone();
                 tokio::spawn(async move {
-                    let Ok(Ok(msg)) =
-                        tokio::time::timeout(Duration::from_secs(20), read_msg::<GossipMsg>(&mut recv))
-                            .await
+                    let Ok(Ok(msg)) = tokio::time::timeout(
+                        Duration::from_secs(20),
+                        read_msg::<MeshControl>(&mut recv),
+                    )
+                    .await
                     else {
                         return;
                     };
-                    let (net_id, originator_id) = {
-                        let st = inner.state.lock().await;
-                        match st.config.as_ref() {
-                            Some(c) => (c.secret().network_id(), c.originator_id),
-                            None => return,
+                    match msg {
+                        MeshControl::Gossip(gossip) => {
+                            let (net_id, originator_id) = {
+                                let st = inner.state.lock().await;
+                                match st.config.as_ref() {
+                                    Some(c) => (c.secret().network_id(), c.originator_id),
+                                    None => return,
+                                }
+                            };
+                            apply_control_msg(&inner, &net_id, &originator_id, gossip).await;
                         }
-                    };
-                    apply_control_msg(&inner, &net_id, &originator_id, msg).await;
+                        MeshControl::Social(frame) => {
+                            apply_social_frame(&inner, peer, &conn, frame).await;
+                        }
+                    }
                 });
             }
+        });
+    }
+
+    // Introduce ourselves on every fresh connection: ask for the peer's profile,
+    // send ours immediately, and replay the bounded chat backlog. The old system
+    // relied solely on periodic gossip broadcasts; the rebuilt layer syncs state
+    // the moment a connection exists.
+    {
+        let inner = inner.clone();
+        let conn = conn.clone();
+        tokio::spawn(async move {
+            social_hello_on_connect(inner, conn).await;
         });
     }
 
@@ -4134,26 +4022,192 @@ fn invite_reject_reason(
     }
 }
 
-/// Send one serialized control message to every member with a live mesh
-/// connection, each on its own short-lived bi-stream with a timeout so a slow
-/// peer never blocks the tick or the UI action that produced it.
-async fn mesh_broadcast_control(inner: &Arc<Inner>, payload: Bytes) {
+/// Send one framed control message to every member with a live mesh connection.
+/// Returns how many connections were targeted. Each send runs off the caller's
+/// task with a timeout so a slow radio never blocks the tick or the UI action.
+async fn mesh_broadcast_control(inner: &Arc<Inner>, msg: MeshControl) -> usize {
     let conns: Vec<Connection> = inner.conns.read().unwrap().values().cloned().collect();
+    let count = conns.len();
     for conn in conns {
-        let bytes = payload.clone();
+        let msg = msg.clone();
         tokio::spawn(async move {
-            let fut = async {
-                let (mut send, _recv) = conn.open_bi().await?;
-                send.write_all(&bytes).await?;
-                let _ = send.finish();
-                // Hold the stream briefly so the peer can read the framed
-                // message before the handle is dropped.
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                Ok::<(), anyhow::Error>(())
-            };
-            if let Ok(Err(e)) = tokio::time::timeout(Duration::from_secs(15), fut).await {
+            if let Err(e) = mesh_send_control(&conn, &msg).await {
                 tracing::debug!("mesh control send failed: {e:#}");
             }
+        });
+    }
+    count
+}
+
+/// Open one short-lived bi-stream on the live mesh connection and write a
+/// length-prefixed [`MeshControl`] frame. Uses [`write_msg`] so it matches the
+/// reader's framing (the bug that broke the previous raw-write attempt).
+async fn mesh_send_control(conn: &Connection, msg: &MeshControl) -> Result<()> {
+    let fut = async {
+        let (mut send, _recv) = conn.open_bi().await?;
+        write_msg(&mut send, msg).await?;
+        let _ = send.finish();
+        Ok::<(), anyhow::Error>(())
+    };
+    tokio::time::timeout(Duration::from_secs(10), fut)
+        .await
+        .map_err(|_| anyhow!("mesh control send timed out"))?
+}
+
+/// Display name used for outgoing chat/typing when no profile name is saved.
+fn my_display_name(inner: &Arc<Inner>) -> String {
+    inner
+        .my_profile
+        .read()
+        .unwrap()
+        .as_ref()
+        .map(|p| p.display_name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| {
+            let hex = data_encoding::HEXLOWER.encode(&inner.my_id);
+            format!("Member-{}", &hex[..8])
+        })
+}
+
+/// Build a fresh signed card from the locally saved profile.
+fn my_profile_card(inner: &Arc<Inner>, net_id: &Id) -> Option<ProfileCard> {
+    let local = inner.my_profile.read().unwrap().clone()?;
+    if local.display_name.trim().is_empty() || local.revision == 0 {
+        return None;
+    }
+    Some(ProfileCard::signed(
+        *net_id,
+        &inner.device_key,
+        local.display_name,
+        local.bio,
+        local.avatar,
+        local.revision,
+        now_ms(),
+    ))
+}
+
+/// Apply one frame received on a peer's authenticated social control stream.
+/// The mesh handshake already proved `peer` owns its device key and is in the
+/// roster; every frame is still signature-checked and bound to that peer.
+async fn apply_social_frame(
+    ti: &Arc<Inner>,
+    peer: Id,
+    conn: &Connection,
+    frame: SocialFrame,
+) {
+    let net_id = {
+        let st = ti.state.lock().await;
+        match st.config.as_ref() {
+            Some(c) => c.secret().network_id(),
+            None => return,
+        }
+    };
+    let peer_is_member = {
+        let st = ti.state.lock().await;
+        peer != ti.my_id && st.roster.member(&peer).is_some()
+    };
+    if !peer_is_member {
+        return;
+    }
+    match frame {
+        SocialFrame::Profile(card) => {
+            if card.node_id != peer || !card.verify(&net_id) {
+                return;
+            }
+            let changed = ti.social.lock().unwrap().record_profile(&card);
+            if changed {
+                let _ = ti.events.send(EngineEvent::Changed);
+            }
+        }
+        SocialFrame::Chat(chat) => {
+            accept_remote_chat(ti, &net_id, chat, Some(peer)).await;
+        }
+        SocialFrame::History(chats) => {
+            for chat in chats {
+                // History may relay messages originally authored by other
+                // current members; each one's own signature is checked.
+                accept_remote_chat(ti, &net_id, chat, None).await;
+            }
+        }
+        SocialFrame::Typing(t) => {
+            if t.node_id != peer || !t.verify(&net_id) {
+                return;
+            }
+            let _ = ti.events.send(EngineEvent::ChatTyping {
+                sender_id: data_encoding::HEXLOWER.encode(&peer),
+                display_name: t.display_name,
+                typing: t.typing,
+            });
+        }
+        SocialFrame::SyncRequest => {
+            if let Some(card) = my_profile_card(ti, &net_id) {
+                if let Err(e) =
+                    mesh_send_control(conn, &MeshControl::Social(SocialFrame::Profile(card))).await
+                {
+                    tracing::debug!("profile sync reply failed: {e:#}");
+                }
+            }
+        }
+        SocialFrame::Unknown => {}
+    }
+}
+
+/// Exchange profile + bounded chat backlog as soon as a mesh connection is live.
+async fn social_hello_on_connect(inner: Arc<Inner>, conn: Connection) {
+    let net_id = {
+        let st = inner.state.lock().await;
+        match st.config.as_ref() {
+            Some(c) => c.secret().network_id(),
+            None => return,
+        }
+    };
+    let _ = mesh_send_control(&conn, &MeshControl::Social(SocialFrame::SyncRequest)).await;
+    if let Some(card) = my_profile_card(&inner, &net_id) {
+        let _ = mesh_send_control(
+            &conn,
+            &MeshControl::Social(SocialFrame::Profile(card)),
+        )
+        .await;
+    }
+    let history = inner.social.lock().unwrap().history();
+    if !history.is_empty() {
+        let _ = mesh_send_control(
+            &conn,
+            &MeshControl::Social(SocialFrame::History(history)),
+        )
+        .await;
+    }
+}
+
+async fn accept_remote_chat(
+    ti: &Arc<Inner>,
+    net_id: &Id,
+    chat: ChatText,
+    expected_peer: Option<Id>,
+) {
+    if chat.node_id == ti.my_id || !chat.verify(net_id) {
+        return;
+    }
+    if let Some(peer) = expected_peer {
+        if chat.node_id != peer {
+            return;
+        }
+    }
+    let allowed = {
+        let st = ti.state.lock().await;
+        st.roster.member(&chat.node_id).is_some()
+    };
+    if !allowed {
+        return;
+    }
+    let fresh = ti.social.lock().unwrap().accept_chat(&chat);
+    if fresh {
+        let _ = ti.events.send(EngineEvent::ChatMessage {
+            sender_id: data_encoding::HEXLOWER.encode(&chat.node_id),
+            display_name: chat.display_name,
+            text: chat.text,
+            timestamp: chat.ts,
+            system: false,
         });
     }
 }

@@ -1,0 +1,494 @@
+package io.github.steeb_k.nullgate.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.text.format.DateFormat
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.github.steeb_k.nullgate.engine.EngineHolder
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import uniffi.ipn_mobile.NetworkStatus
+
+private val ChatBg = Color(0xFF070A18)
+private val ChatPanel = Color(0xFF111832)
+private val ChatPanelBright = Color(0xFF182445)
+private val ChatCyan = Color(0xFF72E7FF)
+private val ChatText = Color(0xFFF5F5FF)
+private val ChatMuted = Color(0xFFABB8DD)
+
+// ---------------------------------------------------------------------------
+// Rebuilt chat screen
+// ---------------------------------------------------------------------------
+
+@Composable
+fun ChatTab(status: NetworkStatus?) {
+    val messages by EngineHolder.chatMessages.collectAsState()
+    val typingUsers by EngineHolder.typingUsers.collectAsState()
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var draft by remember { mutableStateOf("") }
+
+    if (status == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                "Sertai rangkaian untuk menggunakan chat",
+                color = ChatMuted,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(24.dp),
+            )
+        }
+        return
+    }
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    }
+    LaunchedEffect(draft) {
+        if (draft.isBlank()) {
+            EngineHolder.setChatTyping(false)
+        } else {
+            EngineHolder.setChatTyping(true)
+            delay(1400)
+            EngineHolder.setChatTyping(false)
+        }
+    }
+
+    val onlineCount = status.members.count { it.online }
+    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
+            Text(
+                "Chat",
+                color = ChatText,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "${status.members.size} ahli · $onlineCount online · dihantar melalui sambungan P2P",
+                color = ChatMuted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (messages.isEmpty()) {
+                Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Text("Belum ada mesej", color = ChatText, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Hantar mesej pertama kepada ahli rangkaian.",
+                        color = ChatMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(messages, key = { it.key }) { item ->
+                        ChatBubble(item, own = item.senderId == status.selfNodeId)
+                    }
+                }
+            }
+        }
+        if (typingUsers.isNotEmpty()) {
+            Text(
+                typingUsers.values.joinToString(", ") + " sedang menaip…",
+                color = ChatCyan,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
+            )
+        }
+        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it.take(2000) },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Tulis mesej…") },
+                maxLines = 4,
+                shape = RoundedCornerShape(24.dp),
+            )
+            IconButton(
+                onClick = {
+                    val text = draft.trim()
+                    if (text.isNotEmpty()) {
+                        EngineHolder.sendChatMessage(text)
+                        draft = ""
+                        scope.launch {
+                            if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+                        }
+                    }
+                },
+                enabled = draft.trim().isNotEmpty(),
+                modifier = Modifier
+                    .padding(start = 6.dp, bottom = 4.dp)
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(if (draft.trim().isNotEmpty()) ChatCyan else ChatPanelBright),
+            ) {
+                Icon(Icons.Default.Send, contentDescription = "Hantar mesej", tint = ChatBg)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean) {
+    if (item.system) {
+        Text(
+            item.text,
+            color = ChatMuted,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            textAlign = TextAlign.Center,
+        )
+        return
+    }
+    val palette = listOf(
+        Color(0xFF244B68),
+        Color(0xFF4B376E),
+        Color(0xFF315C51),
+        Color(0xFF70435D),
+        Color(0xFF65522E),
+    )
+    val tint = palette[(item.senderId.hashCode() and Int.MAX_VALUE) % palette.size]
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (own) Arrangement.End else Arrangement.Start) {
+        Surface(
+            color = if (own) Color(0xFF1F6A65) else tint,
+            shape = RoundedCornerShape(
+                topStart = 18.dp,
+                topEnd = 18.dp,
+                bottomStart = if (own) 18.dp else 4.dp,
+                bottomEnd = if (own) 4.dp else 18.dp,
+            ),
+            tonalElevation = 2.dp,
+            modifier = Modifier.fillMaxWidth(.86f),
+        ) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (own) "Anda" else item.displayName.ifBlank { "Ahli" },
+                        color = ChatCyan,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        DateFormat.format("HH:mm", item.timestamp).toString(),
+                        color = ChatMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+                Text(
+                    item.text,
+                    color = ChatText,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Rebuilt profile dialogs
+// ---------------------------------------------------------------------------
+
+@Composable
+fun ProfileDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
+    val profile by EngineHolder.activeProfile.collectAsState()
+    val status by EngineHolder.status.collectAsState()
+    val kind = status?.members?.firstOrNull { it.isSelf }?.profileKind
+        ?: if (status?.isOriginator == true) "host" else "guest"
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Profil") },
+        text = {
+            Column {
+                Text(
+                    "Satu profil untuk peranti ini. Peranan Host atau Guest ditentukan oleh rangkaian.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.size(12.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ChatPanelBright),
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ProfileThumb(profile.avatarBase64, 48.dp)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(
+                                profile.displayName.ifBlank { "Nama belum ditetapkan" },
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            Text(
+                                "${kind.replaceFirstChar { it.uppercase() }} · dikongsi dengan rangkaian",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ChatCyan,
+                            )
+                            Text(
+                                profile.bio.ifBlank { "Tiada bio lagi" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ChatMuted,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onEdit(Dialog.ProfileEdit) }) { Text("Edit profil") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Tutup") } },
+    )
+}
+
+@Composable
+fun ProfileEditDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val current by EngineHolder.activeProfile.collectAsState()
+    var displayName by remember(current) { mutableStateOf(current.displayName) }
+    var bio by remember(current) { mutableStateOf(current.bio) }
+    var avatarBase64 by remember(current) { mutableStateOf(current.avatarBase64) }
+    var backgroundBase64 by remember(current) { mutableStateOf(current.backgroundBase64) }
+    var avatarError by remember { mutableStateOf<String?>(null) }
+
+    val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val encoded = encodeImage(context, uri, maxEdge = 512, maxBytes = 16 * 1024)
+            if (encoded == null) {
+                avatarError = "Gambar tidak dapat diproses atau melebihi 16 KB."
+            } else {
+                avatarError = null
+                avatarBase64 = encoded
+            }
+        }
+    }
+    val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            encodeImage(context, uri, maxEdge = 1600, maxBytes = 256 * 1024)?.let { backgroundBase64 = it }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit profil") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = ChatPanelBright),
+                    shape = RoundedCornerShape(24.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ProfileThumb(avatarBase64, 48.dp)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(
+                                displayName.ifBlank { "Nama belum ditetapkan" },
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                            Text(
+                                bio.ifBlank { "Tambah bio ringkas" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ChatMuted,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.size(12.dp))
+                OutlinedTextField(
+                    value = displayName,
+                    onValueChange = { displayName = it.take(32) },
+                    label = { Text("Nama paparan") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.size(8.dp))
+                OutlinedTextField(
+                    value = bio,
+                    onValueChange = { bio = it.take(120) },
+                    label = { Text("Bio ringkas") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.size(12.dp))
+                Text("Gambar profil", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { avatarPicker.launch("image/*") }) {
+                        Text(if (avatarBase64 == null) "Pilih gambar" else "Tukar gambar")
+                    }
+                    if (avatarBase64 != null) {
+                        TextButton(onClick = { avatarBase64 = null; avatarError = null }) { Text("Buang") }
+                    }
+                }
+                avatarError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(Modifier.size(8.dp))
+                Text("Latar belakang app", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { backgroundPicker.launch("image/*") }) {
+                        Text(if (backgroundBase64 == null) "Pilih latar" else "Tukar latar")
+                    }
+                    if (backgroundBase64 != null) {
+                        TextButton(onClick = { backgroundBase64 = null }) { Text("Set semula") }
+                    }
+                }
+                Text(
+                    "Disimpan pada peranti ini sahaja.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = displayName.trim().isNotEmpty(),
+                onClick = {
+                    EngineHolder.saveProfile(
+                        context,
+                        current.copy(
+                            displayName = displayName,
+                            bio = bio,
+                            avatarBase64 = avatarBase64,
+                            backgroundBase64 = backgroundBase64,
+                        ),
+                    )
+                    onDismiss()
+                },
+            ) { Text("Simpan & kongsi") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+    )
+}
+
+@Composable
+fun ProfileThumb(encoded: String?, size: Dp = 40.dp) {
+    val bitmap = remember(encoded) {
+        encoded?.let { runCatching { Base64.decode(it, Base64.DEFAULT) }.getOrNull() }
+            ?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    }
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(Color(0xFF65E7FF), Color(0xFFB78CFF)))),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (bitmap != null) {
+            Image(bitmap, contentDescription = "Gambar profil", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Text("?", color = ChatBg, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+/** Decode, scale and JPEG-compress a picked image until it fits [maxBytes]. */
+private fun encodeImage(context: Context, uri: Uri, maxEdge: Int, maxBytes: Int): String? {
+    val source = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+    }.getOrNull() ?: return null
+    val edge = maxOf(source.width, source.height)
+    val ratio = if (edge > maxEdge) maxEdge.toFloat() / edge else 1f
+    var current = if (ratio < 1f) {
+        Bitmap.createScaledBitmap(
+            source,
+            (source.width * ratio).toInt().coerceAtLeast(1),
+            (source.height * ratio).toInt().coerceAtLeast(1),
+            true,
+        ).also { if (it !== source) source.recycle() }
+    } else {
+        source
+    }
+    var bytes = compressJpeg(current, 84, maxBytes)
+    while (bytes.size > maxBytes && current.width > 128 && current.height > 128) {
+        val nextWidth = (current.width * 3 / 4).coerceAtLeast(1)
+        val nextHeight = (current.height * 3 / 4).coerceAtLeast(1)
+        val next = Bitmap.createScaledBitmap(current, nextWidth, nextHeight, true)
+        if (next !== current) current.recycle()
+        current = next
+        bytes = compressJpeg(current, 76, maxBytes)
+    }
+    current.recycle()
+    return if (bytes.size <= maxBytes) Base64.encodeToString(bytes, Base64.NO_WRAP) else null
+}
+
+private fun compressJpeg(bitmap: Bitmap, startQuality: Int, maxBytes: Int): ByteArray {
+    var quality = startQuality
+    var bytes: ByteArray
+    while (true) {
+        val out = java.io.ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
+        bytes = out.toByteArray()
+        if (bytes.size <= maxBytes || quality <= 36) return bytes
+        quality -= 8
+    }
+}
