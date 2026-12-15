@@ -12,6 +12,11 @@
 - UI: taps no longer flash the near-white press highlight over the dark cards. The ripple is transparent for both plain clickables and Material components, so pressing any button is visually silent.
 - Startup: the UniFFI library load + JNI trust-store registration now runs on a worker instead of the main thread, and the notification-permission prompt plus the service/engine boot wait for the first frame, so the dashboard paints before that work starts.
 - Rejoin: a join with a network still stored now clears the stored (dead) network first instead of failing with "this device already belongs to a network". A guest removed — or a network deleted — while it was offline never saw the roster change, so it could never come back.
+- Membership: the roster is only replaced from a *complete* document read. A roster entry synced before its content finished downloading used to look like a removed member, which closed healthy P2P connections and could make a guest drop out; a partial read is now treated as "no news" and retried when the content arrives.
+- Membership: a device now leaves only on a signed `Remove` naming it, not merely on being absent from a roster read. A transient partial read or a rejected Add (clock skew) no longer costs a member its network — the "guest suddenly kicked out after joining" report.
+- Join: the admitting device folds its roster before validating the ticket and waits briefly while its document is still empty, so a freshly started host no longer rejects a valid code with "invite no longer valid". The joiner now confirms membership for up to 15 s and re-issues the roster sync every ~2 s.
+- Connectivity: peers learn each other's transport addresses from live connections and dial those directly (never the virtual/TUN address), so a mesh can form without depending on discovery or a relay entry, and doc re-seeding reaches direct-only peers.
+- Delete/leave: deleting a network now keeps pushing the removals to every member for a few seconds before teardown, and leaving pushes the departure briefly, so guests actually see the network gone instead of keeping a deleted network on screen.
 
 ## 1.9.0 — In development
 

@@ -580,6 +580,11 @@ struct Inner {
     force_recover: AtomicBool,
     /// Per-peer dial-backoff schedule (see [`BackoffEntry`], [`DIAL_BACKOFF_MAX_MS`]).
     dial_backoff: StdMutex<HashMap<Id, BackoffEntry>>,
+    /// Transport addresses learned for peers from live connections (iroh's
+    /// `remote_info`). Dialing with these makes direct/LAN paths work even when
+    /// discovery has no entry for the peer (no internet, relay unreachable, or a
+    /// stale ticket address), instead of dialing by NodeId alone.
+    known_addrs: StdMutex<HashMap<Id, Vec<TransportAddr>>>,
     /// Wall-clock (ms) of the last recovery burst (see [`RECOVERY_BURST_COOLDOWN_MS`]).
     last_recovery_burst: AtomicU64,
     /// Counters behind the periodic `net-stats` line (see [`NetCounters`]).
@@ -686,6 +691,7 @@ impl Engine {
             last_presence_broadcast: AtomicU64::new(0),
             force_recover: AtomicBool::new(false),
             dial_backoff: StdMutex::new(HashMap::new()),
+            known_addrs: StdMutex::new(HashMap::new()),
             last_recovery_burst: AtomicU64::new(0),
             stats: NetCounters::default(),
             relay_settings: StdRwLock::new(relay_settings),
@@ -1248,10 +1254,12 @@ impl Engine {
             );
             let _ = publish(&self.inner, &entry).await;
         }
-        // Give the removals time to sync to still-connected peers before we tear
-        // down. Members connected to each other re-propagate via docs, so reaching
-        // any one online member is enough for the rest to converge.
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        // Make sure the removals actually reach the remaining members before we
+        // tear the doc down: keep nudging live-sync to every member for a few
+        // seconds. Without this, a guest on a slow link (or whose only healthy
+        // path is direct while docs sync still points at the relay) never saw the
+        // Remove and kept showing the deleted network.
+        flush_roster_to_members(&self.inner, None, Duration::from_millis(3000)).await;
         teardown(&self.inner).await;
         let _ = self.inner.events.send(EngineEvent::Changed);
         Ok(())
@@ -1421,6 +1429,10 @@ impl Engine {
                 tracing::warn!(
                     "could not publish authenticated departure; completing local leave: {err:#}"
                 );
+            } else {
+                // Give the departure entry a moment to sync so peers drop us now
+                // rather than showing a ghost member until presence ages out.
+                flush_roster_to_members(&self.inner, None, Duration::from_millis(800)).await;
             }
         }
         teardown(&self.inner).await;
@@ -2468,13 +2480,46 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
         || force
         || now_coarse.saturating_sub(inner.last_roster_rebuild.load(Ordering::Relaxed))
             > ROSTER_REBUILD_CATCHALL_MS;
-    let roster = if rebuild {
+    let (rebuilt, complete, removed_me) = if rebuild {
         inner
             .last_roster_rebuild
             .store(now_coarse, Ordering::Relaxed);
-        membership::build_roster(&cfg.roster_cfg(), &doc, inner.node().blobs.blobs()).await?
+        let (roster, complete, removed_me) = membership::build_roster_with_peer(
+            &cfg.roster_cfg(),
+            &doc,
+            inner.node().blobs.blobs(),
+            &inner.my_id,
+        )
+        .await?;
+        (roster, complete, removed_me)
     } else {
-        inner.state.lock().await.roster.clone()
+        (inner.state.lock().await.roster.clone(), true, false)
+    };
+
+    // A rebuild can be *incomplete*: a live sync inserts document entries before
+    // their blob content has downloaded, and the read skips entries whose content
+    // isn't local yet. That partial fold looks exactly like members vanishing —
+    // and, for the joiner, like *we* were removed. Treating it as truth used to
+    // close healthy mesh connections (P2P dropping) and self-evict ("guest
+    // suddenly kicked"). So a partial rebuild is "no news": keep the last
+    // complete roster and retry as soon as the missing content arrives
+    // (`ContentReady` re-marks the doc dirty).
+    let authoritative = complete;
+    let cached_roster = inner.state.lock().await.roster.clone();
+    let roster = if authoritative || cached_roster.is_empty() {
+        rebuilt
+    } else {
+        // Retry shortly (bounded, not a busy loop) unless `ContentReady` wakes
+        // us sooner. `docs_dirty` stays set so even an unrelated wake rebuilds.
+        inner.docs_dirty.store(true, Ordering::SeqCst);
+        let ti = inner.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            if ti.docs_dirty.load(Ordering::SeqCst) {
+                ti.tick_notify.notify_one();
+            }
+        });
+        cached_roster.clone()
     };
 
     // Whether this tick changed anything the UI displays. Only then is a
@@ -2484,19 +2529,22 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
     // events kept the GUI re-rendering constantly.
     let mut dirty = false;
 
-    // Self-eviction: once we've appeared in the roster, dropping out of it means
-    // we were removed (single remove, network delete, or secret rotation) — leave
-    // cleanly so we hold no connections and stop showing the (now dead) network.
+    // Self-eviction: once we've appeared in the roster, an *authorised* Remove
+    // naming this device means we were removed (single remove, network delete, or
+    // secret rotation) — leave cleanly so we hold no connections and stop showing
+    // the (now dead) network. The evidence is a folded Remove entry, not merely
+    // "absent from a roster read": a partial read, a rejected Add (clock skew), or
+    // a missing genesis blob must never cost a member its network.
     if roster.is_member(&inner.my_id) {
         inner.was_member.store(true, Ordering::SeqCst);
-    } else if inner.was_member.load(Ordering::SeqCst) {
+    } else if inner.was_member.load(Ordering::SeqCst) && authoritative && removed_me {
         tracing::info!("this device was removed from the network — leaving");
         teardown(inner).await;
         let _ = inner.events.send(EngineEvent::Changed);
         return Ok(());
     }
 
-    if rebuild {
+    if rebuild && (authoritative || cached_roster.is_empty()) {
         *inner.routes.write().unwrap() = RouteTable::from_roster(&roster);
     }
 
@@ -2507,14 +2555,20 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
     // (they're not in the route table), and they can't re-dial (membership gate),
     // but we proactively tear the transport down so visibility truly ends.
     let members: std::collections::HashSet<Id> = roster.members().map(|(id, _)| *id).collect();
-    let stale: Vec<(Id, Connection)> = inner
-        .conns
-        .read()
-        .unwrap()
-        .iter()
-        .filter(|(id, _)| !members.contains(*id))
-        .map(|(id, c)| (*id, c.clone()))
-        .collect();
+    // ...but never on a partial read: those peers are most likely still members,
+    // just absent from an incomplete fold.
+    let stale: Vec<(Id, Connection)> = if !authoritative && !cached_roster.is_empty() {
+        Vec::new()
+    } else {
+        inner
+            .conns
+            .read()
+            .unwrap()
+            .iter()
+            .filter(|(id, _)| !members.contains(*id))
+            .map(|(id, c)| (*id, c.clone()))
+            .collect()
+    };
     for (id, c) in stale {
         tracing::debug!("closing ghost connection to non-member {}", short(&id));
         c.close(0u32.into(), b"no longer a member");
@@ -2647,7 +2701,7 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
                 .fetch_add(targets.len() as u64, Ordering::Relaxed);
             let addrs: Vec<EndpointAddr> = targets
                 .iter()
-                .filter_map(|id| bootstrap_addr(id).ok())
+                .filter_map(|id| bootstrap_addr(inner, id).ok())
                 .collect();
             let doc = doc.clone();
             tokio::spawn(async move {
@@ -2819,9 +2873,11 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
     #[cfg(not(target_os = "android"))]
     ensure_geo(inner).await;
 
-    // Refresh observed-address / direct info for live peers.
+    // Refresh observed-address / direct info for live peers, and remember their
+    // transport addresses so future dials can reach them directly.
     let live: Vec<Id> = inner.conns.read().unwrap().keys().copied().collect();
     for peer in live {
+        record_peer_addrs(inner, peer).await;
         let ci = conn_info(inner, &peer).await;
         let mut st = inner.state.lock().await;
         dirty |= st.presence.record_connection(
@@ -3037,10 +3093,11 @@ fn refresh_self_underlay_ports(inner: &Arc<Inner>) {
 }
 
 async fn dial_member(inner: &Arc<Inner>, peer: Id, psk: [u8; 32]) -> Result<()> {
-    let addr = EndpointAddr::from_parts(
-        EndpointId::from_bytes(&peer).context("bad peer id")?,
-        Vec::<TransportAddr>::new(),
-    );
+    // Dial with any addresses we've learned for this peer (its active paths) and
+    // let discovery fill the gaps; an empty addrs list still means "discover by
+    // NodeId". Without the learned addresses, a peer with no discovery entry
+    // (relay blocked / LAN-only) could never be dialed.
+    let addr = bootstrap_addr(inner, &peer)?;
     let conn = inner.node().endpoint.connect(addr, MESH_ALPN).await?;
     let _verified = admission::dial(
         &conn,
@@ -3109,6 +3166,10 @@ async fn handle_join_incoming(inner: Arc<Inner>, conn: Connection) {
             return;
         }
     };
+    // Learn the joiner's addresses from the live join connection so the roster
+    // doc sync below (and later mesh dials) can reach it directly instead of
+    // relying on discovery.
+    record_peer_addrs(&inner, verified.peer_id).await;
     let (mut send, mut recv) = match conn.accept_bi().await {
         Ok(s) => s,
         Err(e) => {
@@ -3126,19 +3187,28 @@ async fn handle_join_incoming(inner: Arc<Inner>, conn: Connection) {
 
     // Reject a used/stale invite up front — with a clear reason — so the joiner
     // gets a real message instead of silently failing the roster fold, and nobody
-    // is prompted to approve a dead code.
-    let invite_reason = {
+    // is prompted to approve a dead code. Fold the local roster first: a host
+    // that just (re)started may not have ticked yet, and a stale cached roster
+    // would call a perfectly valid ticket "no longer valid".
+    refresh_roster(&inner).await;
+    let mut invite_reason = {
         let st = inner.state.lock().await;
-        match st.roster.check_invite(req.invite_kind, req.invite_nonce) {
-            InviteCheck::Ok => None,
-            InviteCheck::Spent => {
-                Some("This invite code has already been used. Ask for a new one.".to_string())
-            }
-            InviteCheck::Stale => {
-                Some("This invite code is no longer valid. Ask for a new one.".to_string())
+        invite_reject_reason(&st.roster, req.invite_kind, req.invite_nonce)
+    };
+    // A roster that is still empty right after app start usually means its
+    // document content is still syncing, not that the invite is stale. Wait
+    // briefly (retrying the fold) before rejecting a legitimate ticket.
+    if invite_reason.is_some() && inner.state.lock().await.roster.is_empty() {
+        for _ in 0..8u8 {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            refresh_roster(&inner).await;
+            let st = inner.state.lock().await;
+            invite_reason = invite_reject_reason(&st.roster, req.invite_kind, req.invite_nonce);
+            if invite_reason.is_none() || !st.roster.is_empty() {
+                break;
             }
         }
-    };
+    }
     if let Some(reason) = invite_reason {
         let _ = write_msg(&mut send, &JoinResponse::Denied(Some(reason))).await;
         let _ = send.finish();
@@ -3179,7 +3249,7 @@ async fn handle_join_incoming(inner: Arc<Inner>, conn: Connection) {
                 refresh_roster(&inner).await;
                 // Help the joiner sync the roster from us.
                 if let Some(doc) = inner.state.lock().await.doc.clone() {
-                    if let Ok(a) = bootstrap_addr(&verified.peer_id) {
+                    if let Ok(a) = bootstrap_addr(&inner, &verified.peer_id) {
                         let _ = doc.start_sync(vec![a]).await;
                     }
                 }
@@ -3261,13 +3331,16 @@ async fn join_handshake(
             let roster_cfg = cfg.roster_cfg();
             let mut joined = false;
             // The admission is already authenticated and the approver starts a
-            // direct doc sync above; poll at 250 ms for up to 6 s instead of the
-            // former 15 s window, while retaining a bounded fallback for slow
-            // Android 9/10 storage or relay paths.
-            for _ in 0..24 {
+            // direct doc sync above; poll at 250 ms for up to 15 s, re-issuing our
+            // own sync request every ~2 s in case the first one raced the
+            // approver's document write or hit a transient path failure.
+            for attempt in 0..60u32 {
                 tokio::time::sleep(Duration::from_millis(250)).await;
                 let doc = inner.state.lock().await.doc.clone();
                 if let Some(doc) = doc {
+                    if attempt > 0 && attempt % 8 == 0 {
+                        let _ = doc.start_sync(vec![ticket.bootstrap.clone()]).await;
+                    }
                     if let Ok(r) =
                         membership::build_roster(&roster_cfg, &doc, inner.node().blobs.blobs())
                             .await
@@ -3361,6 +3434,7 @@ fn conn_dir(conn: &Connection) -> &'static str {
 }
 
 async fn register_mesh(inner: &Arc<Inner>, peer: Id, conn: Connection) {
+    record_peer_addrs(inner, peer).await;
     let dir = conn_dir(&conn);
     let new_id = conn.stable_id();
 
@@ -3835,6 +3909,61 @@ async fn publish(inner: &Arc<Inner>, entry: &crate::roster::Entry) -> Result<()>
     membership::publish_entry(&doc, author, entry).await
 }
 
+/// Push the roster document to other members (all current members by default, or
+/// an explicit list) repeatedly for `window`, so a just-published membership
+/// change reaches them before the publisher goes offline / tears down. No-op
+/// when there is no document or nobody to send to.
+async fn flush_roster_to_members(
+    inner: &Arc<Inner>,
+    targets: Option<Vec<Id>>,
+    window: Duration,
+) {
+    let doc = match inner.state.lock().await.doc.clone() {
+        Some(d) => d,
+        None => return,
+    };
+    let ids: Vec<Id> = match targets {
+        Some(t) => t,
+        None => {
+            let mut ids: Vec<Id> = inner
+                .state
+                .lock()
+                .await
+                .roster
+                .members()
+                .map(|(id, _)| *id)
+                .filter(|id| *id != inner.my_id)
+                .collect();
+            if ids.is_empty() {
+                ids = inner.conns.read().unwrap().keys().copied().collect();
+            }
+            ids
+        }
+    };
+    let addrs: Vec<EndpointAddr> = ids
+        .iter()
+        .filter(|id| **id != inner.my_id)
+        .filter_map(|id| bootstrap_addr(inner, id).ok())
+        .collect();
+    if addrs.is_empty() {
+        return;
+    }
+    let started = std::time::Instant::now();
+    loop {
+        // Bound each sync call: `start_sync` talks to the docs actor, and a
+        // wedged one must not hold up the delete/leave request path.
+        let _ = tokio::time::timeout(
+            Duration::from_millis(700),
+            doc.start_sync(addrs.clone()),
+        )
+        .await;
+        if started.elapsed() >= window {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
 /// Rebuild the in-memory roster from the (local-first) doc *now*, instead of waiting
 /// for the next maintenance tick. Called right after we publish our own genesis +
 /// invite in `create_network`: without it the creator's `st.roster` stays empty for
@@ -3849,13 +3978,22 @@ async fn refresh_roster(inner: &Arc<Inner>) {
             _ => return,
         }
     };
-    if let Ok(roster) =
-        membership::build_roster(&cfg.roster_cfg(), &doc, inner.node().blobs.blobs()).await
+    if let Ok((roster, complete, _)) = membership::build_roster_with_peer(
+        &cfg.roster_cfg(),
+        &doc,
+        inner.node().blobs.blobs(),
+        &inner.my_id,
+    )
+    .await
     {
-        if roster.is_member(&inner.my_id) {
-            inner.was_member.store(true, Ordering::SeqCst);
+        let mut st = inner.state.lock().await;
+        // Never fold a partial read into the live roster (see `tick`).
+        if complete || st.roster.is_empty() {
+            if roster.is_member(&inner.my_id) {
+                inner.was_member.store(true, Ordering::SeqCst);
+            }
+            st.roster = roster;
         }
-        inner.state.lock().await.roster = roster;
     }
 }
 
@@ -3880,11 +4018,89 @@ where
 // Helpers
 // ---------------------------------------------------------------------------
 
-fn bootstrap_addr(id: &Id) -> Result<EndpointAddr> {
+fn bootstrap_addr(inner: &Arc<Inner>, id: &Id) -> Result<EndpointAddr> {
+    let addrs = inner
+        .known_addrs
+        .lock()
+        .unwrap()
+        .get(id)
+        .cloned()
+        .unwrap_or_default();
     Ok(EndpointAddr::from_parts(
         EndpointId::from_bytes(id).context("bad id")?,
-        Vec::<TransportAddr>::new(),
+        addrs,
     ))
+}
+
+/// Human-readable reason to reject a join's invite nonce, or `None` when valid.
+fn invite_reject_reason(
+    roster: &crate::roster::Roster,
+    kind: InviteKind,
+    nonce: crate::roster::Nonce,
+) -> Option<String> {
+    match roster.check_invite(kind, nonce) {
+        InviteCheck::Ok => None,
+        InviteCheck::Spent => {
+            Some("This invite code has already been used. Ask for a new one.".to_string())
+        }
+        InviteCheck::Stale => {
+            Some("This invite code is no longer valid. Ask for a new one.".to_string())
+        }
+    }
+}
+
+/// Stable string key for a transport address (for de-duplicating `known_addrs`
+/// without requiring `TransportAddr: Eq`).
+fn addr_key(a: &TransportAddr) -> String {
+    match a {
+        TransportAddr::Ip(sa) => format!("ip:{sa}"),
+        TransportAddr::Relay(u) => format!("relay:{u}"),
+        other => format!("{other:?}"),
+    }
+}
+
+/// Remember the transport addresses iroh currently knows for `peer` (learned from
+/// a live connection's path set) so later dials can go straight to it — including
+/// a direct/LAN path — instead of relying on discovery alone.
+async fn record_peer_addrs(inner: &Arc<Inner>, peer: Id) {
+    let Ok(eid) = EndpointId::from_bytes(&peer) else {
+        return;
+    };
+    let Some(info) = inner.node().endpoint.remote_info(eid).await else {
+        return;
+    };
+    let subnet = inner.node().virtual_subnet.clone();
+    let fresh: Vec<TransportAddr> = info
+        .into_addrs()
+        .map(|a| a.into_addr())
+        .filter(|a| match a {
+            TransportAddr::Ip(sa) => {
+                !sa.ip().is_unspecified()
+                    && sa.port() != 0
+                    && !sa.ip().is_loopback()
+                    // Never dial a peer's virtual/TUN address: that traffic would
+                    // be routed into our own tunnel instead of the underlay.
+                    && !subnet.contains(sa.ip())
+            }
+            _ => true,
+        })
+        .collect();
+    if fresh.is_empty() {
+        return;
+    }
+    let mut map = inner.known_addrs.lock().unwrap();
+    let slot = map.entry(peer).or_default();
+    for a in fresh {
+        let key = addr_key(&a);
+        if !slot.iter().any(|b| addr_key(b) == key) {
+            slot.push(a);
+        }
+    }
+    // Bound the cache: drop the oldest entries beyond the cap.
+    if slot.len() > 12 {
+        let excess = slot.len() - 12;
+        slot.drain(..excess);
+    }
 }
 
 /// Which members to re-seed the roster-doc live-sync swarm with this tick, or

@@ -104,7 +104,14 @@ the membership list is a small signed document every member replicates.
   the roster document actually changed — an `iroh_docs::api::Doc::subscribe` live-sync event sets a
   dirty flag and wakes the tick — or when a 30 s catch-all (`ROSTER_REBUILD_CATCHALL_MS`) elapses;
   otherwise the tick reuses the cached roster. The forwarding table, derived only from the roster,
-  is rebuilt only alongside it.
+  is rebuilt only alongside it. A rebuild whose entry *content* hasn't finished syncing is
+  discarded as a partial view (the last complete roster is kept and the read is retried when
+  `ContentReady` fires), because folding it would look like members vanished — closing healthy
+  connections and, for the joiner, like being removed. Self-eviction therefore requires the folded
+  evidence of an authorised `Remove` naming this device, not merely absence from a roster read.
+  Dialing and roster-doc re-seeding use transport addresses learned from live connections
+  (`remote_info`, minus the virtual/TUN range) before falling back to discovery by NodeId, so a
+  direct/LAN-only mesh does not depend on a relay or DNS entry.
 - **One connection per peer, deterministically.** When both ends dial each other at once (common
   right after any drop, since both tick every 3 s) two connections briefly exist. A tie-break
   (`engine::resolve_duplicate`) makes *both* sides keep the **same** one — the connection initiated

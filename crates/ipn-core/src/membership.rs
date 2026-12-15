@@ -48,8 +48,20 @@ pub async fn publish_entry(doc: &Doc, author: AuthorId, entry: &Entry) -> Result
 const MAX_ENTRIES: usize = 50_000;
 const MAX_ENTRY_BYTES: u64 = 4096; // our entries are ~200B; anything large is junk
 
-pub async fn load_entries(doc: &Doc, blobs: &Blobs) -> Result<Vec<Entry>> {
+/// Result of reading the roster document: the entries whose content is locally
+/// available, plus whether *every* candidate entry's content was readable. A
+/// live sync inserts document entries before their blob content has downloaded,
+/// so `complete == false` means the roster folded from `entries` is a partial
+/// view and must not be treated as authoritative (it would look like members
+/// vanished — closing their connections or even self-evicting this device).
+pub struct LoadedEntries {
+    pub entries: Vec<Entry>,
+    pub complete: bool,
+}
+
+pub async fn load_entries_status(doc: &Doc, blobs: &Blobs) -> Result<LoadedEntries> {
     let mut out = Vec::new();
+    let mut complete = true;
     let mut seen = 0usize;
     let mut stream = std::pin::pin!(doc.get_many(Query::all()).await?);
     while let Some(entry) = stream.next().await {
@@ -63,17 +75,37 @@ pub async fn load_entries(doc: &Doc, blobs: &Blobs) -> Result<Vec<Entry>> {
             break;
         }
         let Ok(bytes) = blobs.get_bytes(entry.content_hash()).await else {
+            complete = false;
             continue; // blob not synced to this node yet
         };
         if let Ok(parsed) = ciborium::from_reader::<Entry, _>(bytes.as_ref()) {
             out.push(parsed);
         }
+        // A malformed value from another writer is junk, not missing content:
+        // it must not keep the roster marked incomplete forever.
     }
-    Ok(out)
+    Ok(LoadedEntries { entries: out, complete })
+}
+
+pub async fn load_entries(doc: &Doc, blobs: &Blobs) -> Result<Vec<Entry>> {
+    Ok(load_entries_status(doc, blobs).await?.entries)
+}
+
+/// Fold the document into the current [`Roster`], also reporting whether the
+/// underlying read was complete (see [`LoadedEntries`]).
+pub async fn build_roster_with_peer(
+    cfg: &Config,
+    doc: &Doc,
+    blobs: &Blobs,
+    me: &crate::roster::Id,
+) -> Result<(Roster, bool, bool)> {
+    let loaded = load_entries_status(doc, blobs).await?;
+    let (roster, removed_me) = Roster::build_tracked(cfg, &loaded.entries, me);
+    Ok((roster, loaded.complete, removed_me))
 }
 
 /// Fold the document into the current [`Roster`], applying all role rules.
 pub async fn build_roster(cfg: &Config, doc: &Doc, blobs: &Blobs) -> Result<Roster> {
-    let entries = load_entries(doc, blobs).await?;
-    Ok(Roster::build(cfg, &entries))
+    let loaded = load_entries_status(doc, blobs).await?;
+    Ok(Roster::build(cfg, &loaded.entries))
 }

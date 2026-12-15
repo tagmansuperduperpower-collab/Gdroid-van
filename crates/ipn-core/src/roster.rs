@@ -265,6 +265,15 @@ impl Roster {
     /// authority are silently dropped — a hostile writer cannot corrupt the
     /// outcome, only waste space.
     pub fn build(cfg: &Config, entries: &[Entry]) -> Roster {
+        Self::build_tracked(cfg, entries, &[0u8; 32]).0
+    }
+
+    /// Like [`Roster::build`], and additionally reports whether `me` was removed
+    /// by an *authorised* `Remove` entry. The maintenance tick uses this as the
+    /// positive evidence for self-eviction, so it never leaves the network just
+    /// because a rebuild was incomplete (a blob not synced yet) or because its
+    /// own `Add` was rejected for an unrelated reason (e.g. clock skew).
+    pub fn build_tracked(cfg: &Config, entries: &[Entry], me: &Id) -> (Roster, bool) {
         // 1. Keep only authentic entries for this network. Dedup by content id.
         //    Drop entries timestamped implausibly far in the future.
         let ceiling = now_ms().saturating_add(MAX_FUTURE_SKEW_MS);
@@ -281,6 +290,7 @@ impl Roster {
 
         // 3. Fold, applying authorization at each step against the state so far.
         let mut roster = Roster::default();
+        let mut removed_me = false;
         let mut admitted_ts: BTreeMap<Id, u64> = BTreeMap::new();
         // Invite nonces already spent by an accepted single-use admission.
         let mut consumed: BTreeSet<Nonce> = BTreeSet::new();
@@ -307,6 +317,9 @@ impl Roster {
                     if authorized {
                         roster.members.remove(node_id);
                         admitted_ts.remove(node_id);
+                        if node_id == me {
+                            removed_me = true;
+                        }
                     }
                 }
                 Op::SetRole { node_id, role, .. } => {
@@ -410,7 +423,7 @@ impl Roster {
         // forward only on a genuine collision. Processed in admission order so a
         // later join never displaces an earlier member's IP.
         assign_ips(&mut roster.members, &admitted_ts, cfg.subnet);
-        roster
+        (roster, removed_me)
     }
 
     /// The shared display name, if any member has set one.
@@ -606,6 +619,36 @@ mod tests {
         assert!(r.is_member(&id(&devo)));
         assert_eq!(r.role(&id(&devo)), Role::Controller);
         assert_eq!(r.member(&id(&devo)).unwrap().virtual_ip, Ipv4Addr::new(10, 99, 0, 2));
+    }
+
+    /// The tick's self-eviction evidence: "absent from the roster" alone is not a
+    /// removal. Only a folded, authorised `Remove` naming this device counts.
+    #[test]
+    fn build_tracked_reports_an_authorised_removal_of_me() {
+        let (cfg, om, devo, mut entries) = setup();
+        let guest = key(3);
+        let guest_id = id(&guest);
+        entries.push(add(NET, &devo, &guest, 3, Role::Peer, nonce(7), 2));
+
+        // No removal: present and not flagged.
+        let (r, removed) = Roster::build_tracked(&cfg, &entries, &guest_id);
+        assert!(r.is_member(&guest_id));
+        assert!(!removed);
+
+        // An unauthorised Remove (a Peer trying to evict another) is not evidence.
+        let other = key(4);
+        entries.push(add(NET, &devo, &other, 4, Role::Peer, nonce(7), 3));
+        let mut forged = entries.clone();
+        forged.push(sign(NET, &guest, Op::Remove { node_id: id(&other), ts: 4 }));
+        let (r, removed) = Roster::build_tracked(&cfg, &forged, &guest_id);
+        assert!(r.is_member(&guest_id));
+        assert!(!removed);
+
+        // The originator removing the guest is.
+        entries.push(sign(NET, &om, Op::Remove { node_id: guest_id, ts: 5 }));
+        let (r, removed) = Roster::build_tracked(&cfg, &entries, &guest_id);
+        assert!(!r.is_member(&guest_id));
+        assert!(removed);
     }
 
     /// The tick's "did anything change" event gate diffs the rebuilt roster

@@ -360,8 +360,9 @@ impl VirtualSubnet {
     /// Whether `ip` is inside the active virtual /24. The endpoint also binds a
     /// v6 socket, so a path to a v4 peer can surface as `::ffff:10.99.0.6` —
     /// unmap before comparing or the guard has a hole exactly where dual-stack
-    /// hosts are involved.
-    fn contains(&self, ip: IpAddr) -> bool {
+    /// hosts are involved. Public so callers building a dial address can drop
+    /// TUN-range candidates (dialing one loops traffic into our own tunnel).
+    pub fn contains(&self, ip: IpAddr) -> bool {
         let base = self.0.load(Ordering::Relaxed);
         if base == 0 {
             return false;
