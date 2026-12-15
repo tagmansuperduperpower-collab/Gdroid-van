@@ -414,7 +414,10 @@ private fun NetworkHero(status: NetworkStatus, profile: LocalProfile, needsConse
             Column(Modifier.weight(1f).padding(start = 14.dp)) {
                 Text(status.name, color = NeuralText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(profile.displayName.ifBlank { "Unnamed profile" }, color = NeuralCyan, style = MaterialTheme.typography.titleMedium)
-                Text("${profile.kind.label} · ${profile.bio.ifBlank { "No bio yet" }}", color = NeuralMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val role = status.members.firstOrNull { it.isSelf }?.profileKind
+                    ?: status.selfRole.takeIf { it.isNotBlank() }
+                    ?: "guest"
+                Text("${role.replaceFirstChar { it.uppercase() }} · ${profile.bio.ifBlank { "No bio yet" }}", color = NeuralMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         Text("${status.members.size} devices  ·  ${status.selfIp ?: "No virtual IP"}", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 16.dp))
