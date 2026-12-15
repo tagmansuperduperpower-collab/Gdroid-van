@@ -585,9 +585,9 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Button(onClick = onToggle, enabled = !starting, modifier = Modifier.weight(1f)) {
+            Button(onClick = onToggle, modifier = Modifier.weight(1f)) {
                 Text(when {
-                    starting -> "Starting…"
+                    starting -> "Cancel"
                     active -> "Stop voice"
                     else -> "Start voice"
                 })
