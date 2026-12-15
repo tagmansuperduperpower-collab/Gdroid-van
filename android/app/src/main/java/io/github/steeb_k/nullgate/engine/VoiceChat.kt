@@ -72,10 +72,12 @@ object VoiceChat {
 
     @Volatile private var session = 0
     private var startJob: Job? = null
+    private var releaseJob: Job? = null
     private var captureJob: Job? = null
     private var playbackJob: Job? = null
     private var speakingCleanupJob: Job? = null
 
+    private var audioContext: Context? = null
     @Volatile private var recorder: AudioRecord? = null
     @Volatile private var player: AudioTrack? = null
     private var playbackQueue: ArrayBlockingQueue<ByteArray>? = null
@@ -123,6 +125,9 @@ object VoiceChat {
         val token = ++session
         startJob = scope.launch {
             try {
+                // A stop that is still releasing the previous session must finish
+                // before this start touches shared audio fields.
+                releaseJob?.join()
                 audioLock.withLock { startAudio(app, token) }
             } catch (t: Throwable) {
                 if (token == session) {
@@ -146,7 +151,7 @@ object VoiceChat {
         _starting.value = false
         _muted.value = false
         _error.value = null
-        scope.launch { audioLock.withLock { releaseAudioLocked() } }
+        releaseJob = scope.launch { audioLock.withLock { releaseAudioLocked() } }
     }
 
     fun setMuted(muted: Boolean) {
@@ -175,6 +180,7 @@ object VoiceChat {
 
     private fun startAudio(context: Context, token: Int) {
         if (token != session) return
+        audioContext = context
         val minRecord = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -370,7 +376,7 @@ object VoiceChat {
         if (_active.value) _error.value = message
         _active.value = false
         _localSpeaking.value = false
-        scope.launch { audioLock.withLock { releaseAudioLocked() } }
+        releaseJob = scope.launch { audioLock.withLock { releaseAudioLocked() } }
     }
 
     /** Must be called with [audioLock] held (or from start setup failure). */
@@ -403,6 +409,15 @@ object VoiceChat {
         echoCanceler = null
         automaticGainControl = null
         noiseSuppressor = null
+        audioContext?.let { ctx ->
+            runCatching {
+                val audio = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                audio.mode = AudioManager.MODE_NORMAL
+                @Suppress("DEPRECATION")
+                audio.isSpeakerphoneOn = false
+            }
+        }
+        audioContext = null
     }
 
     private fun markPeerSpeaking(peerId: String) {
