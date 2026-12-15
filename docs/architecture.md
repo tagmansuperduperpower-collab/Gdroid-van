@@ -109,6 +109,13 @@ the membership list is a small signed document every member replicates.
   `ContentReady` fires), because folding it would look like members vanished — closing healthy
   connections and, for the joiner, like being removed. Self-eviction therefore requires the folded
   evidence of an authorised `Remove` naming this device, not merely absence from a roster read.
+- Control plane over the mesh: presence heartbeats, profiles, chat and typing are framed
+  `GossipMsg` values sent as short-lived bi-streams on the authenticated member connection
+  (`mesh_broadcast_control` → `accept_bi` loop in `register_mesh` → `apply_control_msg`). The
+  iroh-gossip topic is still broadcast as a fallback/compat path, but it needs its own ALPN
+  connection dialed by NodeId through discovery, which frequently never establishes between
+  devices on different networks — leaving chat and profiles dead while the mesh connection
+  (relays/hole-punching) works. Chat deliveries are de-duplicated by `(author, ts, text)`.
   Dialing and roster-doc re-seeding use transport addresses learned from live connections
   (`remote_info`, minus the virtual/TUN range) before falling back to discovery by NodeId, so a
   direct/LAN-only mesh does not depend on a relay or DNS entry.

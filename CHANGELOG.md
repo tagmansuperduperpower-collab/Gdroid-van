@@ -1,5 +1,8 @@
 ## 1.9.1 — Hotfix (in development)
 
+- Chat/profile across networks: chat, typing, presence and profiles no longer depend on iroh-gossip finding a neighbour (its own ALPN connection, dialed by NodeId through discovery, often never comes up when the two devices are on different networks / far apart — presence looked alive only because online state and hostname come from the member connection and roster). They are now carried over the already-authenticated member (mesh) connection as framed messages, with gossip kept as a fallback and duplicate chat messages de-duplicated.
+- Profile: the profile revision is now wall-clock based instead of an in-memory counter that restarted at 1 on every app launch; a peer that had already stored revision N used to reject the device's profile after a restart (revision 1 <= N) until it was saved again.
+- Notification: the foreground-service notification now uses the GVAN app logo as its status-bar icon (white silhouette generated from the launcher icon) instead of the old generic glyph.
 - Profile: a profile saved before joining or creating a network is now kept by the engine and announced once a network is up. The save used to fail with "no network", so the other side kept showing an empty profile card until the editor was opened again.
 - Profile: the Host/Guest role is now derived when the profile is announced, not when it was saved. A device that created the network after saving its profile used to broadcast the wrong role, which the peer rejects.
 - Android build: the release now ships both per-ABI APKs (`arm64-v8a` and `armeabi-v7a`). A split build produces no universal `app-release.apk`, so the old packaging step could never find its file.
