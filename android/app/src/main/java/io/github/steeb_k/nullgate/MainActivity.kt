@@ -14,12 +14,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -27,6 +29,7 @@ import io.github.steeb_k.nullgate.engine.EngineHolder
 import io.github.steeb_k.nullgate.engine.NullgateVpnService
 import io.github.steeb_k.nullgate.engine.VoiceChat
 import io.github.steeb_k.nullgate.ui.AppScreen
+import io.github.steeb_k.nullgate.ui.GvanIntro
 import io.github.steeb_k.nullgate.ui.NullgateTheme
 
 class MainActivity : ComponentActivity() {
@@ -61,22 +64,25 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         incomingInvite = intent?.dataString
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            window.attributes = window.attributes.apply { preferredRefreshRate = 90f }
-        }
         enableEdgeToEdge()
         enterFullscreen()
 
         setContent {
             NullgateTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    AppScreen(
-                        onScanTicket = ::scanTicket,
-                        onEnableRouting = ::requestVpnConsent,
-                        onVoiceChat = ::toggleVoiceChat,
-                        incomingInvite = incomingInvite,
-                        onInviteConsumed = { incomingInvite = null },
-                    )
+                    var introDone by remember { mutableStateOf(false) }
+                    Box(Modifier.fillMaxSize()) {
+                        AppScreen(
+                            onScanTicket = ::scanTicket,
+                            onEnableRouting = ::requestVpnConsent,
+                            onVoiceChat = ::toggleVoiceChat,
+                            incomingInvite = incomingInvite,
+                            onInviteConsumed = { incomingInvite = null },
+                        )
+                        if (!introDone) {
+                            GvanIntro(onFinished = { introDone = true })
+                        }
+                    }
                 }
             }
         }

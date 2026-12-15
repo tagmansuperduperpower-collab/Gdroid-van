@@ -106,7 +106,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.toPx
 import kotlin.math.abs
 import io.github.steeb_k.nullgate.engine.EngineHolder
 import io.github.steeb_k.nullgate.engine.LocalProfile
@@ -183,7 +182,7 @@ fun AppScreen(
             }
         },
     ) { pad ->
-        NeuralBackdrop(profile.backgroundBase64, Modifier.fillMaxSize().padding(pad)) {
+        NeuralBackdrop(profile.backgroundBase64, profile.backgroundVideoUri, Modifier.fillMaxSize().padding(pad)) {
             Column(Modifier.fillMaxSize()) {
                 NeuralHeader(profile, status, onProfile = { dialog = Dialog.Profile })
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -257,7 +256,7 @@ fun AppScreen(
 }
 
 @Composable
-private fun NeuralBackdrop(backgroundBase64: String?, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+private fun NeuralBackdrop(backgroundBase64: String?, backgroundVideoUri: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val transition = rememberInfiniteTransition(label = "neural-gradient")
     val drift by transition.animateFloat(
         initialValue = 0f,
@@ -285,7 +284,9 @@ private fun NeuralBackdrop(backgroundBase64: String?, modifier: Modifier = Modif
             }
             .graphicsLayer { alpha = .999f },
     ) {
-        backgroundBase64?.let { encoded ->
+        if (backgroundVideoUri != null) {
+            VideoBackdrop(backgroundVideoUri, Modifier.fillMaxSize(), alpha = .42f)
+        } else backgroundBase64?.let { encoded ->
             decodeAvatar(encoded)?.let { bitmap ->
                 Image(bitmap, "App background", Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .20f)
             }

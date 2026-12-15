@@ -18,6 +18,8 @@ data class LocalProfile(
     val avatarBase64: String? = null,
     /** Local-only compressed JPEG background; never sent to other members. */
     val backgroundBase64: String? = null,
+    /** Local-only looping background video (content URI); never sent to other members. */
+    val backgroundVideoUri: String? = null,
 )
 
 object LocalProfileStore {
@@ -73,6 +75,7 @@ object LocalProfileStore {
             bio = source.optString("bio"),
             avatarBase64 = source.optString("avatarBase64").ifBlank { null },
             backgroundBase64 = source.optString("backgroundBase64").ifBlank { null },
+            backgroundVideoUri = source.optString("backgroundVideoUri").ifBlank { null },
         )
     }
 
@@ -81,6 +84,7 @@ object LocalProfileStore {
         bio = json.optString("bio"),
         avatarBase64 = json.optString("avatarBase64").ifBlank { null },
         backgroundBase64 = json.optString("backgroundBase64").ifBlank { null },
+        backgroundVideoUri = json.optString("backgroundVideoUri").ifBlank { null },
     )
 
     private fun clean(profile: LocalProfile) = profile.copy(
@@ -88,6 +92,7 @@ object LocalProfileStore {
         bio = profile.bio.trim().take(MAX_BIO),
         avatarBase64 = profile.avatarBase64?.takeIf { decodedSize(it) in 0..MAX_AVATAR_BYTES },
         backgroundBase64 = profile.backgroundBase64?.takeIf { decodedSize(it) in 0..MAX_BACKGROUND_BYTES },
+        backgroundVideoUri = profile.backgroundVideoUri?.takeIf { it.isNotBlank() },
     )
 
     private fun decodedSize(encoded: String): Int =
@@ -100,6 +105,7 @@ object LocalProfileStore {
             .put("bio", profile.bio)
             .putOpt("avatarBase64", profile.avatarBase64)
             .putOpt("backgroundBase64", profile.backgroundBase64)
+            .putOpt("backgroundVideoUri", profile.backgroundVideoUri)
         prefs.edit().putString(KEY_PROFILE, json.toString()).commit()
     }
 

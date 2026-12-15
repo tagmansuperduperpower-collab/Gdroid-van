@@ -1,12 +1,17 @@
 package io.github.steeb_k.nullgate.engine
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.util.Base64
+import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -80,6 +85,9 @@ object EngineHolder {
 
     @Volatile
     private var activityResumed = false
+
+    @Volatile
+    private var appContext: Context? = null
 
     @Volatile
     private var screenInteractive = true
@@ -175,6 +183,7 @@ object EngineHolder {
     fun start(context: Context): Boolean {
         if (engine != null) return true
         val appCtx = context.applicationContext
+        appContext = appCtx
         val data = dataDir(appCtx).absolutePath
         _activeProfile.value = LocalProfileStore.load(appCtx)
         val name = deviceName(appCtx)
@@ -214,6 +223,10 @@ object EngineHolder {
                 _chatMessages.value = (current + item)
                     .sortedBy { it.timestamp }
                     .takeLast(300)
+                // Notify when a remote member writes while the app is in the background.
+                if (!system && !activityResumed && senderId != _status.value?.selfNodeId) {
+                    notifyChat(senderId, displayName, text)
+                }
             }
 
             override fun onChatTyping(senderId: String, displayName: String, typing: Boolean) {
@@ -332,6 +345,41 @@ object EngineHolder {
 
     /** MainActivity resumed/paused. Foreground (with the screen on) runs the engine
      * at its interactive cadence; backgrounding drops it to the battery-saving one. */
+    /** Post a chat notification (background only). Best effort: never throws. */
+    private fun notifyChat(senderId: String, displayName: String, text: String) {
+        val ctx = appContext ?: return
+        runCatching {
+            val manager = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channelId = "gvan_chat"
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                manager.createNotificationChannel(
+                    NotificationChannel(
+                        channelId,
+                        "Chat messages",
+                        NotificationManager.IMPORTANCE_HIGH,
+                    ),
+                )
+            }
+            val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: Intent()
+            val pending = PendingIntent.getActivity(
+                ctx,
+                0,
+                launch,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notification = NotificationCompat.Builder(ctx, channelId)
+                .setSmallIcon(io.github.steeb_k.nullgate.R.drawable.ic_stat_nullgate)
+                .setContentTitle(displayName.ifBlank { "Member" })
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setContentIntent(pending)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .build()
+            manager.notify(senderId.hashCode(), notification)
+        }
+    }
+
     fun setActivityResumed(resumed: Boolean) {
         activityResumed = resumed
         applyPace()

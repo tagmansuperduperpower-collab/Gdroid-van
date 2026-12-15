@@ -1,6 +1,7 @@
 package io.github.steeb_k.nullgate.ui
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -64,11 +65,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.steeb_k.nullgate.engine.EngineHolder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import uniffi.ipn_mobile.MemberView
 import uniffi.ipn_mobile.NetworkStatus
 
 private val ChatBg = Color(0xFF070A18)
@@ -155,7 +158,12 @@ fun ChatTab(status: NetworkStatus?) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(messages, key = { it.key }) { item ->
-                        ChatBubble(item, own = item.senderId == status.selfNodeId, modifier = Modifier.animateItem())
+                        ChatBubble(
+                            item = item,
+                            own = item.senderId == status.selfNodeId,
+                            member = status.members.firstOrNull { it.nodeId == item.senderId },
+                            modifier = Modifier.animateItem(),
+                        )
                     }
                 }
             }
@@ -209,7 +217,7 @@ fun ChatTab(status: NetworkStatus?) {
 }
 
 @Composable
-private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean, modifier: Modifier = Modifier) {
+private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean, member: MemberView? = null, modifier: Modifier = Modifier) {
     if (item.system) {
         Text(
             item.text,
@@ -228,6 +236,11 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean, modifier: Modi
         Color(0xFF65522E),
     )
     val tint = palette[(item.senderId.hashCode() and Int.MAX_VALUE) % palette.size]
+    val avatarBitmap = remember(member?.profileAvatar) {
+        member?.profileAvatar?.let { bytes ->
+            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+        }
+    }
     Row(modifier.fillMaxWidth(), horizontalArrangement = if (own) Arrangement.End else Arrangement.Start) {
         Surface(
             color = if (own) Color(0xFF1F6A65) else tint,
@@ -242,13 +255,43 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean, modifier: Modi
         ) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (own) "You" else item.displayName.ifBlank { "Member" },
-                        color = ChatCyan,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Box(
+                        Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(Brush.linearGradient(listOf(Color(0xFF65E7FF), Color(0xFFB78CFF)))),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (avatarBitmap != null) {
+                            Image(avatarBitmap, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        }
+                    }
+                    Row(
+                        Modifier.weight(1f).padding(start = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (own) "You" else item.displayName.ifBlank { "Member" },
+                            color = ChatCyan,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        val isHost = member?.profileKind == "host"
+                        Text(
+                            if (isHost) "Host" else "Guest",
+                            color = if (isHost) Color(0xFF63F5B0) else Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .padding(start = 6.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color.White.copy(alpha = 0.10f))
+                                .padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
                     Text(
                         DateFormat.format("HH:mm", item.timestamp).toString(),
                         color = ChatMuted,
@@ -330,6 +373,7 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
     var bio by remember(current) { mutableStateOf(current.bio) }
     var avatarBase64 by remember(current) { mutableStateOf(current.avatarBase64) }
     var backgroundBase64 by remember(current) { mutableStateOf(current.backgroundBase64) }
+    var backgroundVideoUri by remember(current) { mutableStateOf(current.backgroundVideoUri) }
     var avatarError by remember { mutableStateOf<String?>(null) }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -346,6 +390,14 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
     val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             encodeImage(context, uri, maxEdge = 1600, maxBytes = 256 * 1024)?.let { backgroundBase64 = it }
+        }
+    }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            backgroundVideoUri = uri.toString()
         }
     }
 
@@ -421,6 +473,21 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.size(8.dp))
+                Text("Background video (loops)", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { videoPicker.launch(arrayOf("video/*")) }) {
+                        Text(if (backgroundVideoUri == null) "Choose video" else "Change video")
+                    }
+                    if (backgroundVideoUri != null) {
+                        TextButton(onClick = { backgroundVideoUri = null }) { Text("Remove") }
+                    }
+                }
+                Text(
+                    "Stored on this device only. Loops full screen behind the app.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         },
         confirmButton = {
@@ -434,6 +501,7 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
                             bio = bio,
                             avatarBase64 = avatarBase64,
                             backgroundBase64 = backgroundBase64,
+                            backgroundVideoUri = backgroundVideoUri,
                         ),
                     )
                     onDismiss()

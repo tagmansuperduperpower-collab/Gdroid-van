@@ -1,5 +1,20 @@
 ## 1.9.1 — Hotfix (in development)
 
+- Startup intro: the GVAN logo appears, slides left while the creators' credit
+  "sham & slanZN" emerges, then the intro fades into the app.
+- Chat bubbles now show each member's avatar with a Host (green) / Guest (white)
+  label, and profile fields are read from the roster.
+- Profile background: a looping video can be chosen (gallery picker, stored
+  locally, center-cropped full screen) instead of the static image.
+- Chat notifications: messages from remote members post an Android
+  notification while the app is in the background.
+- Voice: fixed compile issues in the animated indicator; the logo keeps a fixed
+  center dot; starting no longer requires another member online; the session
+  stops if the device goes offline.
+- Settings: "Refresh interface" removed, credit is "Credit · made by sham &
+  slanZN", and the update info lists this build's changes.
+- Creating a new network clears the local chat history and typing indicators.
+- The forced 90 Hz preference is removed so the phone's own refresh rate is used.
 - Voice chat: a start no longer requires another member to be online; the
   microphone and playback session start and wait for a member. The device must
   still be online.
