@@ -463,6 +463,9 @@ object EngineHolder {
 
     suspend fun createNetwork(name: String): String = io {
         userWantsOnline = true
+        // A brand-new network starts with a clean chat, like a fresh install.
+        _chatMessages.value = emptyList()
+        _typingUsers.value = emptyMap()
         requireEngine().createNetwork(name).also { publishSharedProfile(activeProfile.value) }
     }
 

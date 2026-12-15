@@ -1,5 +1,17 @@
 ## 1.9.1 — Hotfix (in development)
 
+- Voice chat: a start no longer requires another member to be online; the
+  microphone and playback session start and wait for a member. The device must
+  still be online.
+- Voice indicator: the logo now keeps a fixed center dot with a breathing
+  ring around it (the dot no longer grows/moves with speaking), and the 5-bar
+  waveform is laid out with proper Dp-based heights.
+- Voice: if the device goes offline (or the network drops) while a voice
+  session is running, the session is stopped.
+- Settings: the "Refresh interface" button is removed; the update info text
+  now lists this build's changes and ends with "credit made by sham & slanZN";
+  the credit line reads "Credit · made by sham & slanZN".
+- Creating a new network clears the local chat history and typing indicators.
 - Voice chat fixed: removed the serialized send lock that limited voice to one
   frame in flight at a time (50 frames/sec, so a slow link dropped nearly every
   frame and the toggle looked dead). Frames now fire-and-forget per frame — a

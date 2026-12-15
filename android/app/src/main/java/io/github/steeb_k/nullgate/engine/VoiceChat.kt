@@ -102,9 +102,10 @@ object VoiceChat {
 
     /**
      * Start asynchronously. Safe to call from the UI thread: all blocking audio
-     * setup happens on [scope]. Refuses to start on a device that is offline or
-     * has no connected member, because the old version started a microphone and
-     * playback session that had nowhere to send or receive audio.
+     * setup happens on [scope]. Refuses to start on a device that is offline.
+     * Starting without a connected member is allowed: the microphone and
+     * playback session start, and a member that comes online later can hear
+     * and be heard.
      */
     fun startAsync(context: Context) {
         if (_active.value || _starting.value) return
@@ -112,10 +113,6 @@ object VoiceChat {
         val status = EngineHolder.status.value
         if (status?.online != true) {
             _error.value = "Join a network and go online first."
-            return
-        }
-        if (status.members.none { it.online && !it.isSelf }) {
-            _error.value = "Wait for another member to come online."
             return
         }
         if (!hasPermission(app)) {

@@ -25,6 +25,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -105,6 +106,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toPx
 import kotlin.math.abs
 import io.github.steeb_k.nullgate.engine.EngineHolder
 import io.github.steeb_k.nullgate.engine.LocalProfile
@@ -242,7 +244,7 @@ fun AppScreen(
                         )
                         2 -> MembersTab(status, onMember = { dialog = Dialog.MemberDetail(it) })
                         3 -> ChatTab(status)
-                        else -> SettingsTab(status, onAction = { dialog = it }, onVoiceChat = onVoiceChat, onRefresh = EngineHolder::refreshUi)
+                        else -> SettingsTab(status, onAction = { dialog = it }, onVoiceChat = onVoiceChat)
                             }
                         }
                     }
@@ -494,10 +496,9 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
     }
 }
 
-@Composable private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVoiceChat: () -> Unit, onRefresh: () -> Unit) {
+@Composable private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVoiceChat: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
         item { Text("Settings", color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text("Manage identity, network, voice and relays.", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 5.dp)) }
-        item { SettingButton("Refresh interface", "Re-read network status and member presence", Icons.Default.Refresh, onClick = onRefresh, accent = NeuralCyan) }
         item { SettingButton("Profile", "Edit shared picture, name and short bio", Icons.Default.AccountCircle, onClick = { onAction(Dialog.Profile) }) }
         item { VoicePanel(status, onVoiceChat) }
         if (status != null) item { SettingButton("Add friend", "Invite a device with a QR code or share link", Icons.Default.People, onClick = { onAction(Dialog.FriendInvite) }) }
@@ -516,7 +517,14 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
         if (status != null) item { SettingButton("Leave network", "Disconnect this device from the current network", Icons.Default.Lan, onClick = { onAction(Dialog.Leave) }) }
         item {
             Text(
-                "Credit · made by sham",
+                "Update info: voice chat fixed (frames are no longer dropped), animated voice indicator with waveform, offline and network-drop handling, chat history cleared when a new network is created. credit made by sham & slanZN",
+                color = NeuralMuted,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        item {
+            Text(
+                "Credit · made by sham & slanZN",
                 color = NeuralMuted.copy(alpha = .8f),
                 style = MaterialTheme.typography.labelSmall,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -544,6 +552,15 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
         .orEmpty()
     val onlineMembers = status?.members?.count { it.online && !it.isSelf } ?: 0
 
+    // If the device goes offline (or the network drops) while voice is
+    // running, stop the session: audio has nowhere to go.
+    val online = status?.online == true
+    LaunchedEffect(online) {
+        if (!online && active) {
+            VoiceChat.stop()
+        }
+    }
+
     // Animate the indicator when voice is active; pulse speed tracks mic level.
     val pulse by animateFloatAsState(
         targetValue = if (active) 1f else 0f,
@@ -553,24 +570,17 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
 
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // Animated voice logo: concentric rings that breathe, with a centre dot
-            // that grows when someone is speaking.  Not a static icon — it lives.
+            // Animated voice logo: a fixed center dot with a breathing ring
+            // around it; the waveform below tracks the microphone level.
             Box(
                 Modifier
                     .size(56.dp)
-                    .graphicsLayer {
-                        scaleX = 1f + pulse * 0.12f
-                        scaleY = 1f + pulse * 0.12f
-                        alpha = 0.75f + pulse * 0.25f
-                    }
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
                                 Color(0xFF63F5B0).copy(alpha = if (active) 0.25f else 0.05f),
                                 Color.Transparent,
                             ),
-                            center = Alignment.Center,
-                            radius = 28.dp,
                         ),
                     )
                     .clip(CircleShape)
@@ -581,15 +591,31 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
                     ),
                 contentAlignment = Alignment.Center,
             ) {
+                // Breathing ring around a fixed center dot: the logo stays
+                // anchored at its point, only the ring breathes.
                 Box(
                     Modifier
-                        .size(if (localSpeaking) 18.dp else 10.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
-                        .background(if (active) Color(0xFF63F5B0) else NeuralCyan)
                         .graphicsLayer {
-                            scaleX = if (localSpeaking) 1.3f else 1f
-                            scaleY = if (localSpeaking) 1.3f else 1f
-                        },
+                            scaleX = 1f + pulse * 0.12f
+                            scaleY = 1f + pulse * 0.12f
+                        }
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0xFF63F5B0).copy(alpha = if (active) 0.35f else 0.1f),
+                                    Color.Transparent,
+                                ),
+                            )
+                        ),
+                )
+                // Center dot: fixed at the center of the logo.
+                Box(
+                    Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(if (active) Color(0xFF63F5B0) else NeuralCyan),
                 )
             }
             Column(Modifier.weight(1f).padding(start = 13.dp)) {
@@ -705,10 +731,9 @@ private fun VoiceWaveform(level: Int, active: Boolean) {
             )
             Box(
                 Modifier
-                    .size(6.dp, barHeight.dp.toPx())
+                    .size(6.dp, barHeight.dp)
                     .background(if (active) Color(0xFF63F5B0) else NeuralCyan.copy(alpha = 0.4f))
-                    .clip(RoundedCornerShape(2.dp))
-                    .align(Alignment.BottomCenter),
+                    .clip(RoundedCornerShape(2.dp)),
             )
         }
     }

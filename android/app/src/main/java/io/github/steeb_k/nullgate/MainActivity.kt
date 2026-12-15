@@ -152,10 +152,6 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "Join a network and go online before starting voice.", Toast.LENGTH_SHORT).show()
             return
         }
-        if (status.members.none { it.online && !it.isSelf }) {
-            Toast.makeText(this, "Wait for another member to come online.", Toast.LENGTH_SHORT).show()
-            return
-        }
         if (VoiceChat.hasPermission(this)) {
             VoiceChat.startAsync(applicationContext)
         } else {
