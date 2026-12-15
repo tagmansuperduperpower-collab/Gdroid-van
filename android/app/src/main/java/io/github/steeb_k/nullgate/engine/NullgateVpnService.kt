@@ -182,7 +182,7 @@ class NullgateVpnService : VpnService() {
     private fun establishTun(ip: String, mtu: Int) {
         runCatching {
             val builder = Builder()
-                .setSession("Nullgate")
+                .setSession("GVAN")
                 .addAddress(ip, 24)
                 .addRoute(VIRTUAL_SUBNET, 24)
                 .setMtu(mtu)

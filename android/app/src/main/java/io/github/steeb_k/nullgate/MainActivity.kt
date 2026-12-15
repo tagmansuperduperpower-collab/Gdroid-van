@@ -128,7 +128,7 @@ class MainActivity : ComponentActivity() {
             .setOrientationLocked(false)
             .setCaptureActivity(PortraitCaptureActivity::class.java)
             .setBeepEnabled(false)
-            .setPrompt("Scan a Nullgate join ticket")
+            .setPrompt("Scan a GVAN join ticket")
         scanLauncher.launch(opts)
     }
 

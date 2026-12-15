@@ -8,8 +8,15 @@ import android.text.format.DateFormat
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,7 +93,7 @@ fun ChatTab(status: NetworkStatus?) {
     if (status == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
-                "Sertai rangkaian untuk menggunakan chat",
+                "Join a network to use chat",
                 color = ChatMuted,
                 style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
@@ -119,7 +126,7 @@ fun ChatTab(status: NetworkStatus?) {
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                "${status.members.size} ahli · $onlineCount online · dihantar melalui sambungan P2P",
+                "${status.members.size} members · $onlineCount online · sent over the P2P link",
                 color = ChatMuted,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -131,9 +138,9 @@ fun ChatTab(status: NetworkStatus?) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text("Belum ada mesej", color = ChatText, style = MaterialTheme.typography.titleMedium)
+                    Text("No messages yet", color = ChatText, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Hantar mesej pertama kepada ahli rangkaian.",
+                        "Send the first message to your network.",
                         color = ChatMuted,
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center,
@@ -148,14 +155,18 @@ fun ChatTab(status: NetworkStatus?) {
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(messages, key = { it.key }) { item ->
-                        ChatBubble(item, own = item.senderId == status.selfNodeId)
+                        ChatBubble(item, own = item.senderId == status.selfNodeId, modifier = Modifier.animateItem())
                     }
                 }
             }
         }
-        if (typingUsers.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = typingUsers.isNotEmpty(),
+            enter = fadeIn() + slideInVertically { -it / 3 },
+            exit = fadeOut() + slideOutVertically { -it / 3 },
+        ) {
             Text(
-                typingUsers.values.joinToString(", ") + " sedang menaip…",
+                typingUsers.values.joinToString(", ") + " typing…",
                 color = ChatCyan,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
@@ -166,11 +177,13 @@ fun ChatTab(status: NetworkStatus?) {
                 value = draft,
                 onValueChange = { draft = it.take(2000) },
                 modifier = Modifier.weight(1f),
-                placeholder = { Text("Tulis mesej…") },
+                placeholder = { Text("Write a message…") },
                 maxLines = 4,
                 shape = RoundedCornerShape(24.dp),
             )
+            val sendSource = remember { MutableInteractionSource() }
             IconButton(
+                interactionSource = sendSource,
                 onClick = {
                     val text = draft.trim()
                     if (text.isNotEmpty()) {
@@ -184,18 +197,19 @@ fun ChatTab(status: NetworkStatus?) {
                 enabled = draft.trim().isNotEmpty(),
                 modifier = Modifier
                     .padding(start = 6.dp, bottom = 4.dp)
+                    .fluidPress(sendSource)
                     .size(52.dp)
                     .clip(CircleShape)
                     .background(if (draft.trim().isNotEmpty()) ChatCyan else ChatPanelBright),
             ) {
-                Icon(Icons.Default.Send, contentDescription = "Hantar mesej", tint = ChatBg)
+                Icon(Icons.Default.Send, contentDescription = "Send message", tint = ChatBg)
             }
         }
     }
 }
 
 @Composable
-private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean) {
+private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean, modifier: Modifier = Modifier) {
     if (item.system) {
         Text(
             item.text,
@@ -214,7 +228,7 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean) {
         Color(0xFF65522E),
     )
     val tint = palette[(item.senderId.hashCode() and Int.MAX_VALUE) % palette.size]
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (own) Arrangement.End else Arrangement.Start) {
+    Row(modifier.fillMaxWidth(), horizontalArrangement = if (own) Arrangement.End else Arrangement.Start) {
         Surface(
             color = if (own) Color(0xFF1F6A65) else tint,
             shape = RoundedCornerShape(
@@ -229,7 +243,7 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean) {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (own) "Anda" else item.displayName.ifBlank { "Ahli" },
+                        if (own) "You" else item.displayName.ifBlank { "Member" },
                         color = ChatCyan,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
@@ -264,11 +278,11 @@ fun ProfileDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
         ?: if (status?.isOriginator == true) "host" else "guest"
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Profil") },
+        title = { Text("Profile") },
         text = {
             Column {
                 Text(
-                    "Satu profil untuk peranti ini. Peranan Host atau Guest ditentukan oleh rangkaian.",
+                    "One profile for this device. Host or Guest is assigned by the network.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -276,7 +290,7 @@ fun ProfileDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = ChatPanelBright),
                     shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().animateContentSize(),
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(16.dp),
@@ -285,16 +299,16 @@ fun ProfileDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
                         ProfileThumb(profile.avatarBase64, 48.dp)
                         Column(Modifier.padding(start = 12.dp)) {
                             Text(
-                                profile.displayName.ifBlank { "Nama belum ditetapkan" },
+                                profile.displayName.ifBlank { "No display name yet" },
                                 style = MaterialTheme.typography.titleLarge,
                             )
                             Text(
-                                "${kind.replaceFirstChar { it.uppercase() }} · dikongsi dengan rangkaian",
+                                "${kind.replaceFirstChar { it.uppercase() }} · shared with the network",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = ChatCyan,
                             )
                             Text(
-                                profile.bio.ifBlank { "Tiada bio lagi" },
+                                profile.bio.ifBlank { "No bio yet" },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ChatMuted,
                             )
@@ -303,8 +317,8 @@ fun ProfileDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onEdit(Dialog.ProfileEdit) }) { Text("Edit profil") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Tutup") } },
+        confirmButton = { TextButton(onClick = { onEdit(Dialog.ProfileEdit) }) { Text("Edit profile") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
 
@@ -322,7 +336,7 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
         if (uri != null) {
             val encoded = encodeImage(context, uri, maxEdge = 512, maxBytes = 16 * 1024)
             if (encoded == null) {
-                avatarError = "Gambar tidak dapat diproses atau melebihi 16 KB."
+                avatarError = "That image could not be processed or is over 16 KB."
             } else {
                 avatarError = null
                 avatarBase64 = encoded
@@ -337,13 +351,13 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit profil") },
+        title = { Text("Edit profile") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = ChatPanelBright),
                     shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().animateContentSize(),
                 ) {
                     Row(
                         Modifier.fillMaxWidth().padding(14.dp),
@@ -352,11 +366,11 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
                         ProfileThumb(avatarBase64, 48.dp)
                         Column(Modifier.padding(start = 12.dp)) {
                             Text(
-                                displayName.ifBlank { "Nama belum ditetapkan" },
+                                displayName.ifBlank { "No display name yet" },
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(
-                                bio.ifBlank { "Tambah bio ringkas" },
+                                bio.ifBlank { "Add a short bio" },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ChatMuted,
                             )
@@ -367,7 +381,7 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
                 OutlinedTextField(
                     value = displayName,
                     onValueChange = { displayName = it.take(32) },
-                    label = { Text("Nama paparan") },
+                    label = { Text("Display name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -375,35 +389,35 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
                 OutlinedTextField(
                     value = bio,
                     onValueChange = { bio = it.take(120) },
-                    label = { Text("Bio ringkas") },
+                    label = { Text("Short bio") },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.size(12.dp))
-                Text("Gambar profil", style = MaterialTheme.typography.labelLarge)
+                Text("Profile picture", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { avatarPicker.launch("image/*") }) {
-                        Text(if (avatarBase64 == null) "Pilih gambar" else "Tukar gambar")
+                        Text(if (avatarBase64 == null) "Choose picture" else "Change picture")
                     }
                     if (avatarBase64 != null) {
-                        TextButton(onClick = { avatarBase64 = null; avatarError = null }) { Text("Buang") }
+                        TextButton(onClick = { avatarBase64 = null; avatarError = null }) { Text("Remove") }
                     }
                 }
                 avatarError?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.size(8.dp))
-                Text("Latar belakang app", style = MaterialTheme.typography.labelLarge)
+                Text("App background", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { backgroundPicker.launch("image/*") }) {
-                        Text(if (backgroundBase64 == null) "Pilih latar" else "Tukar latar")
+                        Text(if (backgroundBase64 == null) "Choose background" else "Change background")
                     }
                     if (backgroundBase64 != null) {
-                        TextButton(onClick = { backgroundBase64 = null }) { Text("Set semula") }
+                        TextButton(onClick = { backgroundBase64 = null }) { Text("Reset") }
                     }
                 }
                 Text(
-                    "Disimpan pada peranti ini sahaja.",
+                    "Stored on this device only.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -424,9 +438,9 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
                     )
                     onDismiss()
                 },
-            ) { Text("Simpan & kongsi") }
+            ) { Text("Save & share") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
 
@@ -444,7 +458,7 @@ fun ProfileThumb(encoded: String?, size: Dp = 40.dp) {
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) {
-            Image(bitmap, contentDescription = "Gambar profil", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Image(bitmap, contentDescription = "Profile picture", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else {
             Text("?", color = ChatBg, style = MaterialTheme.typography.titleMedium)
         }
