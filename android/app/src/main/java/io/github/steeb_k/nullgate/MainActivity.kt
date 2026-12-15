@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
 import android.view.Choreographer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -47,7 +48,7 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             val action = pendingMicAction
             pendingMicAction = null
-            if (granted) action?.invoke()
+            if (granted) action?.invoke() else if (action != null) VoiceChat.reportPermissionDenied()
         }
 
     private val vpnConsent =
@@ -73,7 +74,6 @@ class MainActivity : ComponentActivity() {
                         onScanTicket = ::scanTicket,
                         onEnableRouting = ::requestVpnConsent,
                         onVoiceChat = ::toggleVoiceChat,
-                        onVoiceTest = ::testVoiceChat,
                         incomingInvite = incomingInvite,
                         onInviteConsumed = { incomingInvite = null },
                     )
@@ -143,21 +143,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toggleVoiceChat() {
-        if (VoiceChat.active.value) {
+        if (VoiceChat.active.value || VoiceChat.starting.value) {
             VoiceChat.stop()
-        } else if (VoiceChat.hasPermission(this)) {
-            VoiceChat.start(applicationContext)
-        } else {
-            pendingMicAction = { VoiceChat.start(applicationContext) }
-            requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+            return
         }
-    }
-
-    private fun testVoiceChat() {
+        val status = EngineHolder.status.value
+        if (status?.online != true) {
+            Toast.makeText(this, "Join a network and go online before starting voice.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (status.members.none { it.online && !it.isSelf }) {
+            Toast.makeText(this, "Wait for another member to come online.", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (VoiceChat.hasPermission(this)) {
-            VoiceChat.testLocal(applicationContext)
+            VoiceChat.startAsync(applicationContext)
         } else {
-            pendingMicAction = { VoiceChat.testLocal(applicationContext) }
+            pendingMicAction = { VoiceChat.startAsync(applicationContext) }
             requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
         }
     }

@@ -4,8 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
-import android.media.AudioManager
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
@@ -18,101 +18,163 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /**
- * Development voice room for the current authenticated GVAN network.
+ * Rebuilt voice room for the current authenticated GVAN network.
  *
- * Audio is deliberately small, mono PCM frames for the first transport slice:
- * 16 kHz / 16-bit / 20 ms (640 bytes). Frames are sent by EngineHolder over the
- * already PSK-admitted mesh datagram, never through a public microphone socket.
+ * The previous implementation started audio directly on the Compose thread,
+ * published "active" only after construction, never surfaced failures, and kept
+ * sending frames when the device had no network. That made the toggle look
+ * broken (nothing happened on tap, or it stayed on while producing silence and
+ * a stream of send errors). This version:
+ *
+ *  * checks that the device is online and a peer is connected before starting;
+ *  * sets up and tears down audio on a worker coroutine, never the UI thread;
+ *  * reports one clear error instead of failing silently or retrying forever;
+ *  * has an explicit starting state, a mute switch and speaker/earpiece choice;
+ *  * sends 20 ms mono PCM frames over the already-admitted mesh, so no new
+ *    socket, port or permission is involved beyond the microphone.
  */
 object VoiceChat {
     const val SAMPLE_RATE = 16_000
     private const val FRAME_SAMPLES = 320
     private const val FRAME_BYTES = FRAME_SAMPLES * 2
+    private const val QUEUE_FRAMES = 6
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val audioLock = Mutex()
+
     private val _active = MutableStateFlow(false)
     val active: StateFlow<Boolean> = _active.asStateFlow()
+    private val _starting = MutableStateFlow(false)
+    val starting: StateFlow<Boolean> = _starting.asStateFlow()
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+    private val _muted = MutableStateFlow(false)
+    val muted: StateFlow<Boolean> = _muted.asStateFlow()
+    private val _route = MutableStateFlow("speaker")
+    val route: StateFlow<String> = _route.asStateFlow()
     private val _localSpeaking = MutableStateFlow(false)
     val localSpeaking: StateFlow<Boolean> = _localSpeaking.asStateFlow()
-    private val _testing = MutableStateFlow(false)
-    val testing: StateFlow<Boolean> = _testing.asStateFlow()
-    private val _lastError = MutableStateFlow<String?>(null)
-    val lastError: StateFlow<String?> = _lastError.asStateFlow()
     private val _speakingPeers = MutableStateFlow<Set<String>>(emptySet())
     val speakingPeers: StateFlow<Set<String>> = _speakingPeers.asStateFlow()
-    data class AudioDiagnostics(
-        val inputLevel: Int = 0,
-        val queuedFrames: Int = 0,
-        val droppedFrames: Long = 0,
-        val route: String = "default",
-        val estimatedLatencyMs: Int = 80,
-    )
-    private val _diagnostics = MutableStateFlow(AudioDiagnostics())
-    val diagnostics: StateFlow<AudioDiagnostics> = _diagnostics.asStateFlow()
-    private val _inputGain = MutableStateFlow(1.0f)
-    val inputGain: StateFlow<Float> = _inputGain.asStateFlow()
-    private val _outputGain = MutableStateFlow(1.35f)
-    val outputGain: StateFlow<Float> = _outputGain.asStateFlow()
-    @Volatile private var droppedFrames = 0L
-    @Volatile private var outputSpeaker = false
-    @Volatile private var targetQueueFrames = 3
-    @Volatile private var intentionalStop = false
-    private var lastContext: Context? = null
-    private var reconnectJob: Job? = null
-    private val peerActivity = ConcurrentHashMap<String, Long>()
+
+    @Volatile private var session = 0
+    private var startJob: Job? = null
+    private var captureJob: Job? = null
+    private var playbackJob: Job? = null
     private var speakingCleanupJob: Job? = null
 
     @Volatile private var recorder: AudioRecord? = null
     @Volatile private var player: AudioTrack? = null
+    private var playbackQueue: ArrayBlockingQueue<ByteArray>? = null
     private var echoCanceler: AcousticEchoCanceler? = null
     private var automaticGainControl: AutomaticGainControl? = null
     private var noiseSuppressor: NoiseSuppressor? = null
-    private var captureJob: Job? = null
-    private var playbackJob: Job? = null
-    private var playbackQueue: ArrayBlockingQueue<ByteArray>? = null
+    private val peerActivity = ConcurrentHashMap<String, Long>()
 
     fun hasPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
-    fun setInputGain(value: Float) { _inputGain.value = value.coerceIn(.6f, 2.0f) }
+    fun reportPermissionDenied() {
+        _error.value = "Microphone permission is required for voice chat."
+    }
 
-    fun setOutputGain(value: Float) { _outputGain.value = value.coerceIn(.6f, 2.0f) }
+    fun clearError() {
+        _error.value = null
+    }
+
+    /**
+     * Start asynchronously. Safe to call from the UI thread: all blocking audio
+     * setup happens on [scope]. Refuses to start on a device that is offline or
+     * has no connected member, because the old version started a microphone and
+     * playback session that had nowhere to send or receive audio.
+     */
+    fun startAsync(context: Context) {
+        if (_active.value || _starting.value) return
+        val app = context.applicationContext
+        val status = EngineHolder.status.value
+        if (status?.online != true) {
+            _error.value = "Join a network and go online first."
+            return
+        }
+        if (status.members.none { it.online && !it.isSelf }) {
+            _error.value = "Wait for another member to come online."
+            return
+        }
+        if (!hasPermission(app)) {
+            reportPermissionDenied()
+            return
+        }
+        _error.value = null
+        _starting.value = true
+        val token = ++session
+        startJob = scope.launch {
+            try {
+                audioLock.withLock { startAudio(app, token) }
+            } catch (t: Throwable) {
+                if (token == session) {
+                    _active.value = false
+                    _error.value = friendly(t)
+                    audioLock.withLock { releaseAudioLocked() }
+                }
+            } finally {
+                if (token == session) _starting.value = false
+            }
+        }
+    }
+
+    /** Stop immediately from the UI's point of view; resources are freed off-thread. */
+    @Synchronized
+    fun stop() {
+        session++
+        startJob?.cancel()
+        startJob = null
+        _active.value = false
+        _starting.value = false
+        _muted.value = false
+        _error.value = null
+        scope.launch { audioLock.withLock { releaseAudioLocked() } }
+    }
+
+    fun setMuted(muted: Boolean) {
+        _muted.value = muted
+    }
 
     /** Android 9-compatible route control; API 31 communication devices are optional. */
     fun setSpeakerOutput(context: Context, speaker: Boolean) {
-        outputSpeaker = speaker
-        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        audio.mode = AudioManager.MODE_IN_COMMUNICATION
-        @Suppress("DEPRECATION")
-        audio.isSpeakerphoneOn = speaker
-        _diagnostics.value = _diagnostics.value.copy(route = if (speaker) "speaker" else "earpiece")
+        _route.value = if (speaker) "speaker" else "earpiece"
+        runCatching {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            audio.mode = AudioManager.MODE_IN_COMMUNICATION
+            @Suppress("DEPRECATION")
+            audio.isSpeakerphoneOn = speaker
+        }
     }
 
-    @Synchronized
-    fun start(context: Context): Boolean {
-        if (_active.value) return true
-        if (!hasPermission(context)) return false
-        lastContext = context.applicationContext
-        intentionalStop = false
-        reconnectJob?.cancel()
-        reconnectJob = null
-        _lastError.value = null
-        droppedFrames = 0L
-        targetQueueFrames = 3
-        _diagnostics.value = _diagnostics.value.copy(droppedFrames = 0, queuedFrames = 0)
+    /** Called by the authenticated Rust event bridge for a remote member frame. */
+    fun receiveFromPeer(peerId: String, payload: ByteArray) {
+        if (!_active.value || payload.size != FRAME_BYTES) return
+        val queue = playbackQueue ?: return
+        if (queue.size >= QUEUE_FRAMES) queue.poll()
+        queue.offer(amplify(payload, 1.25f))
+        if (averageLevel(payload) > 280) markPeerSpeaking(peerId)
+    }
 
+    private fun startAudio(context: Context, token: Int) {
+        if (token != session) return
         val minRecord = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -123,11 +185,12 @@ object VoiceChat {
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
         )
-        if (minRecord <= 0 || minPlay <= 0) return false
+        if (minRecord <= 0 || minPlay <= 0) {
+            throw IllegalStateException("This device's audio system does not support 16 kHz voice.")
+        }
 
-        // Keep only a few frames queued: this limits end-to-end voice latency while
-        // still giving the audio thread enough room for normal scheduler jitter.
-        val record: AudioRecord = runCatching {
+        val track = buildTrack(minPlay)
+        val record = try {
             AudioRecord.Builder()
                 .setAudioSource(MediaRecorder.AudioSource.VOICE_COMMUNICATION)
                 .setAudioFormat(
@@ -137,10 +200,112 @@ object VoiceChat {
                         .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
                         .build()
                 )
-                .setBufferSizeInBytes(maxOf(minRecord, FRAME_BYTES * 2))
+                .setBufferSizeInBytes(maxOf(minRecord, FRAME_BYTES * 3))
                 .build()
-        }.getOrNull() ?: return false
-        val track: AudioTrack = runCatching {
+                .also {
+                    if (it.state != AudioRecord.STATE_INITIALIZED) {
+                        it.release()
+                        throw IllegalStateException("The microphone could not be opened.")
+                    }
+                }
+        } catch (t: Throwable) {
+            track.release()
+            throw t
+        }
+
+        try {
+            // Playback first: if the speaker path fails, no microphone is left open.
+            track.play()
+            check(track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                "The speaker could not start."
+            }
+            record.startRecording()
+            check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                "The microphone could not start recording."
+            }
+        } catch (t: Throwable) {
+            runCatching { record.release() }
+            runCatching { track.release() }
+            throw t
+        }
+
+        if (token != session) {
+            runCatching { record.stop() }
+            runCatching { record.release() }
+            runCatching { track.stop() }
+            runCatching { track.release() }
+            return
+        }
+
+        recorder = record
+        player = track
+        playbackQueue = ArrayBlockingQueue(QUEUE_FRAMES)
+        echoCanceler = runCatching {
+            AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true }
+        }.getOrNull()
+        automaticGainControl = runCatching {
+            AutomaticGainControl.create(record.audioSessionId)?.apply { enabled = true }
+        }.getOrNull()
+        noiseSuppressor = runCatching {
+            NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true }
+        }.getOrNull()
+        _localSpeaking.value = false
+        // Put the device in communication mode and honour the chosen route before
+        // the first frame. Without this the track can open on the earpiece at a
+        // very low volume, which reads as "voice started but I can't hear anyone".
+        runCatching {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            audio.mode = AudioManager.MODE_IN_COMMUNICATION
+            @Suppress("DEPRECATION")
+            audio.isSpeakerphoneOn = _route.value == "speaker"
+        }
+        _active.value = true
+        runCatching { NullgateVpnService.promoteForVoice(context) }
+
+        playbackJob = scope.launch {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            while (isActive && _active.value) {
+                val next = playbackQueue?.poll()
+                if (next == null) {
+                    delay(4)
+                    continue
+                }
+                val written = runCatching {
+                    track.write(next, 0, next.size, AudioTrack.WRITE_BLOCKING)
+                }.getOrElse { t ->
+                    fail("Voice playback stopped: ${t.message ?: "audio error"}")
+                    return@launch
+                }
+                if (written < 0) {
+                    fail("Voice playback stopped (code $written).")
+                    return@launch
+                }
+            }
+        }
+        captureJob = scope.launch {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            val frame = ByteArray(FRAME_BYTES)
+            while (isActive && _active.value) {
+                val filled = readFrame(record, frame)
+                if (filled < 0) {
+                    fail("The microphone stopped working.")
+                    return@launch
+                }
+                if (filled == 0) {
+                    delay(2)
+                    continue
+                }
+                val level = averageLevel(frame)
+                _localSpeaking.value = level > 380
+                if (!_muted.value) {
+                    EngineHolder.broadcastVoice(applyGain(frame, 1.0f))
+                }
+            }
+        }
+    }
+
+    private fun buildTrack(minPlay: Int): AudioTrack {
+        val lowLatency = runCatching {
             AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -159,126 +324,57 @@ object VoiceChat {
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
-        }.getOrNull() ?: runCatching {
-            // Some Android 9/10 vendor audio HALs reject LOW_LATENCY even though
-            // normal streaming playback is supported.  Falling back keeps voice
-            // usable on armeabi-v7a and older devices instead of failing start().
-            AudioTrack.Builder()
-                .setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-                .setAudioFormat(
-                    AudioFormat.Builder()
-                        .setSampleRate(SAMPLE_RATE)
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build()
-                )
-                .setBufferSizeInBytes(maxOf(minPlay, FRAME_BYTES * 6))
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build()
-        }.getOrNull() ?: run {
-            record.release()
-            return false
-        }
-
-        recorder = record
-        player = track
-        // A six-frame hard cap gives the adaptive target room to grow under
-        // scheduler jitter without allowing unbounded latency.
-        playbackQueue = ArrayBlockingQueue(6)
-        // These are platform-provided voice effects. They process this app's mic
-        // path only; they do not capture or unlock audio from other applications.
-        echoCanceler = runCatching { AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
-        automaticGainControl = runCatching { AutomaticGainControl.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
-        noiseSuppressor = runCatching { NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true } }.getOrNull()
-        // Start both endpoints before publishing active=true.  Android 9/10 HALs
-        // can reject either operation after construction; publishing first left
-        // the UI stuck ON while both worker coroutines had already died.
-        try {
-            record.startRecording()
-            check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                "microphone did not enter recording state"
-            }
-            track.play()
-            check(track.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                "speaker did not enter playback state"
-            }
-        } catch (t: Throwable) {
-            fail("Voice chat could not start", t)
-            return false
-        }
-        _active.value = true
-        NullgateVpnService.promoteForVoice(context.applicationContext)
-        playbackJob = scope.launch {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            while (isActive && _active.value) {
-                val next = playbackQueue?.poll()
-                if (next == null) {
-                    delay(4)
-                } else {
-                    // A dedicated audio worker avoids blocking the Rust callback
-                    // thread and avoids WRITE_NON_BLOCKING silently dropping quiet
-                    // frames when Android's output buffer is briefly full.
-                    val written = runCatching {
-                        track.write(next, 0, next.size, AudioTrack.WRITE_BLOCKING)
-                    }.getOrElse {
-                        fail("Voice playback stopped", it)
-                        return@launch
-                    }
-                    if (written < 0) {
-                        fail("Voice playback stopped (code $written)", null)
-                        return@launch
-                    }
+                .takeIf { it.state == AudioTrack.STATE_INITIALIZED }
+        }.getOrNull()
+        if (lowLatency != null) return lowLatency
+        // Some Android 9/10 vendor audio HALs reject LOW_LATENCY even though
+        // normal streaming playback is supported.
+        return AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(SAMPLE_RATE)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(maxOf(minPlay, FRAME_BYTES * 6))
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+            .also {
+                if (it.state != AudioTrack.STATE_INITIALIZED) {
+                    it.release()
+                    throw IllegalStateException("The speaker could not be opened.")
                 }
             }
-        }
-        captureJob = scope.launch {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            val frame = ByteArray(FRAME_BYTES)
-            try {
-                while (isActive && _active.value) {
-                    var filled = 0
-                    while (filled < frame.size && isActive && _active.value) {
-                        val n = record.read(frame, filled, frame.size - filled)
-                        if (n < 0) {
-                            fail("Microphone read failed (code $n)", null)
-                            return@launch
-                        }
-                        if (n == 0) {
-                            delay(2)
-                            continue
-                        }
-                        filled += n
-                    }
-                    if (filled == frame.size) {
-                        val level = averageLevel(frame)
-                        _localSpeaking.value = level > 420
-                        _diagnostics.value = _diagnostics.value.copy(inputLevel = level, route = if (outputSpeaker) "speaker" else "earpiece")
-                        EngineHolder.broadcastVoice(applyInputGain(frame))
-                    }
-                }
-            } finally {
-                _localSpeaking.value = false
-                runCatching { record.stop() }
-            }
-        }
-        return true
     }
 
-    @Synchronized
-    fun stop() {
-        intentionalStop = true
-        reconnectJob?.cancel()
-        reconnectJob = null
-        cleanup()
+    /** Read one complete 20 ms frame; returns -1 on a fatal error, 0 on timeout. */
+    private fun readFrame(record: AudioRecord, frame: ByteArray): Int {
+        var filled = 0
+        while (filled < frame.size && _active.value) {
+            val n = record.read(frame, filled, frame.size - filled)
+            if (n < 0) return -1
+            if (n == 0) return 0
+            filled += n
+        }
+        return if (filled == frame.size) filled else 0
     }
 
-    @Synchronized
-    private fun cleanup() {
+    private fun fail(message: String) {
+        if (_active.value) _error.value = message
+        _active.value = false
+        _localSpeaking.value = false
+        scope.launch { audioLock.withLock { releaseAudioLocked() } }
+    }
+
+    /** Must be called with [audioLock] held (or from start setup failure). */
+    private fun releaseAudioLocked() {
         _active.value = false
         captureJob?.cancel()
         captureJob = null
@@ -288,8 +384,15 @@ object VoiceChat {
         speakingCleanupJob = null
         peerActivity.clear()
         _speakingPeers.value = emptySet()
-        recorder?.let { runCatching { it.release() } }
-        player?.let { runCatching { it.release() } }
+        _localSpeaking.value = false
+        recorder?.let { rec ->
+            runCatching { if (rec.recordingState == AudioRecord.RECORDSTATE_RECORDING) rec.stop() }
+            runCatching { rec.release() }
+        }
+        player?.let { track ->
+            runCatching { if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop() }
+            runCatching { track.release() }
+        }
         playbackQueue?.clear()
         playbackQueue = null
         runCatching { echoCanceler?.release() }
@@ -300,133 +403,21 @@ object VoiceChat {
         echoCanceler = null
         automaticGainControl = null
         noiseSuppressor = null
-        _localSpeaking.value = false
-        _diagnostics.value = AudioDiagnostics()
     }
 
-    private fun fail(message: String, cause: Throwable?) {
-        val shouldReconnect = !intentionalStop && lastContext != null
-        _lastError.value = cause?.message?.let { "$message: $it" } ?: message
-        cleanup()
-        if (shouldReconnect) scheduleReconnect()
-    }
-
-    private fun scheduleReconnect() {
-        if (reconnectJob?.isActive == true || intentionalStop) return
-        val context = lastContext ?: return
-        reconnectJob = scope.launch {
-            var attempt = 0
-            while (isActive && !intentionalStop && !_active.value && attempt < 5) {
-                delay((250L shl attempt).coerceAtMost(4_000L))
-                if (intentionalStop || _active.value) break
-                reconnectJob = null
-                if (start(context)) return@launch
-                attempt += 1
-            }
-            if (!_active.value && !intentionalStop) {
-                _lastError.value = "Voice reconnect failed after ${attempt.coerceAtLeast(1)} attempts"
-            }
-        }
-    }
-
-    /** Called by the authenticated Rust event bridge for a remote member frame. */
-    fun receive(payload: ByteArray) {
-        if (!_active.value || payload.size != FRAME_BYTES) return
-        player?.let { track ->
-            // Add a modest digital gain at the receiver, with hard limiting to
-            // prevent PCM clipping. This makes quiet peers easier to hear without
-            // inflating packet size or introducing a buffering delay.
-            val audible = amplifyForPlayback(payload)
-            // Keep a small adaptive target inside a six-frame hard cap. Under
-            // bursty scheduler/relay jitter the target grows; when stable it
-            // shrinks again to recover low latency.
-            playbackQueue?.let { queue ->
-                if (queue.size >= targetQueueFrames) {
-                    queue.poll()
-                    droppedFrames += 1
-                    targetQueueFrames = (targetQueueFrames + 1).coerceAtMost(6)
-                } else if (queue.size <= 1 && droppedFrames == 0L) {
-                    targetQueueFrames = (targetQueueFrames - 1).coerceAtLeast(2)
+    private fun markPeerSpeaking(peerId: String) {
+        peerActivity[peerId] = System.currentTimeMillis()
+        _speakingPeers.value = peerActivity.keys.toSet()
+        if (speakingCleanupJob?.isActive != true) {
+            speakingCleanupJob = scope.launch {
+                while (_active.value && peerActivity.isNotEmpty()) {
+                    delay(100)
+                    val cutoff = System.currentTimeMillis() - 450
+                    peerActivity.entries.removeIf { it.value < cutoff }
+                    _speakingPeers.value = peerActivity.keys.toSet()
                 }
-                queue.offer(audible)
-                _diagnostics.value = _diagnostics.value.copy(
-                    queuedFrames = queue.size,
-                    droppedFrames = droppedFrames,
-                    estimatedLatencyMs = queue.size * 20 + 20,
-                )
+                _speakingPeers.value = emptySet()
             }
-        }
-    }
-
-    /** Mark a remote member as speaking until their next quiet window. */
-    fun receiveFromPeer(peerId: String, payload: ByteArray) {
-        if (!_active.value || payload.size != FRAME_BYTES) return
-        // Play every frame. Gating playback on a loudness threshold dropped quiet
-        // speech mid-sentence (the "voice cuts out / sounds broken" reports); the
-        // level is only a hint for the "who is speaking" indicator.
-        val speaking = averageLevel(payload) > 260
-        if (speaking) {
-            val now = System.currentTimeMillis()
-            peerActivity[peerId] = now
-            _speakingPeers.value = peerActivity.keys.toSet()
-            if (speakingCleanupJob?.isActive != true) {
-                speakingCleanupJob = scope.launch {
-                    while (_active.value && peerActivity.isNotEmpty()) {
-                        delay(100)
-                        val cutoff = System.currentTimeMillis() - 420
-                        peerActivity.entries.removeIf { it.value < cutoff }
-                        _speakingPeers.value = peerActivity.keys.toSet()
-                    }
-                    _speakingPeers.value = emptySet()
-                }
-            }
-        }
-        receive(payload)
-    }
-
-    /** Four-second local loopback test; it never broadcasts audio to the network. */
-    fun testLocal(context: Context) {
-        if (_testing.value || !hasPermission(context)) return
-        _testing.value = true
-        scope.launch {
-            val minRecord = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            val minPlay = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            val record = runCatching {
-                AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minRecord, FRAME_BYTES * 4))
-            }.getOrNull()
-            val track = runCatching {
-                AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setSampleRate(SAMPLE_RATE)
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(maxOf(minPlay, FRAME_BYTES * 8))
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .build()
-            }.getOrNull()
-            if (record == null || track == null) {
-                record?.release(); track?.release(); _testing.value = false; return@launch
-            }
-            val frame = ByteArray(FRAME_BYTES)
-            runCatching {
-                record.startRecording(); track.play()
-                val until = System.currentTimeMillis() + 4_000
-                while (System.currentTimeMillis() < until) {
-                    val n = record.read(frame, 0, frame.size)
-                    if (n == frame.size) track.write(frame, 0, n, AudioTrack.WRITE_BLOCKING)
-                }
-            }
-            runCatching { record.stop() }; runCatching { track.stop() }
-            record.release(); track.release(); _testing.value = false
         }
     }
 
@@ -441,32 +432,26 @@ object VoiceChat {
         return (total / (frame.size / 2)).toInt()
     }
 
-    private fun amplifyForPlayback(frame: ByteArray): ByteArray {
-        val amplified = ByteArray(frame.size)
-        var i = 0
-        while (i + 1 < frame.size) {
-            val sample = (frame[i].toInt() and 0xff) or (frame[i + 1].toInt() shl 8)
-            val boosted = (sample.toShort().toInt() * _outputGain.value).toInt()
-                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-            amplified[i] = boosted.toByte()
-            amplified[i + 1] = (boosted shr 8).toByte()
-            i += 2
-        }
-        return amplified
-    }
+    private fun amplify(frame: ByteArray, gain: Float): ByteArray = applyGain(frame, gain)
 
-    private fun applyInputGain(frame: ByteArray): ByteArray {
-        val gain = _inputGain.value
+    private fun applyGain(frame: ByteArray, gain: Float): ByteArray {
         if (gain == 1.0f) return frame.copyOf()
         val adjusted = ByteArray(frame.size)
         var i = 0
         while (i + 1 < frame.size) {
             val sample = (frame[i].toInt() and 0xff) or (frame[i + 1].toInt() shl 8)
-            val boosted = (sample.toShort().toInt() * gain).toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            val boosted = (sample.toShort().toInt() * gain).toInt()
+                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
             adjusted[i] = boosted.toByte()
             adjusted[i + 1] = (boosted shr 8).toByte()
             i += 2
         }
         return adjusted
+    }
+
+    private fun friendly(t: Throwable): String = when {
+        t is SecurityException -> "Microphone permission is required for voice chat."
+        !t.message.isNullOrBlank() -> t.message!!
+        else -> "Voice chat could not start."
     }
 }

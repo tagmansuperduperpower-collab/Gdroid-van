@@ -488,6 +488,11 @@ object EngineHolder {
 
     /** Send one authenticated voice frame through the current mesh. */
     fun broadcastVoice(payload: ByteArray) {
+        // Nothing to send to while offline: previously every 20 ms frame threw,
+        // and the flood of error toasts made the whole Settings screen look
+        // unresponsive. VoiceChat already refuses to start in this state; this
+        // guard keeps a mid-call network drop quiet instead of spamming the UI.
+        if (status.value?.online != true) return
         // At most one frame in flight: the UniFFI call blocks on the datagram
         // send, and the capture loop must never wait on the radio (it would drop
         // microphone frames and smear the audio). Sending from the audio thread
@@ -496,7 +501,13 @@ object EngineHolder {
         scope.launch {
             try {
                 runCatching { requireEngine().broadcastVoice(payload) }
-                    .onFailure { emit("Voice chat send failed: ${it.message}") }
+                    .onFailure {
+                        val now = System.currentTimeMillis()
+                        if (now - lastVoiceErrorAt > 5_000) {
+                            lastVoiceErrorAt = now
+                            emit("Voice chat send failed: ${it.message}")
+                        }
+                    }
             } finally {
                 voiceInFlight.set(false)
             }
@@ -523,6 +534,7 @@ object EngineHolder {
     }
 
     private val voiceInFlight = AtomicBoolean(false)
+    @Volatile private var lastVoiceErrorAt = 0L
 
     suspend fun deleteNetwork() = io { requireEngine().deleteNetwork() }
     suspend fun rotateNetwork(): String = io { requireEngine().rotateNetwork() }

@@ -19,7 +19,9 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -74,7 +76,6 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -128,7 +129,6 @@ fun AppScreen(
     onScanTicket: ((String?) -> Unit) -> Unit,
     onEnableRouting: () -> Unit,
     onVoiceChat: () -> Unit,
-    onVoiceTest: () -> Unit,
     incomingInvite: String? = null,
     onInviteConsumed: () -> Unit = {},
 ) {
@@ -242,7 +242,7 @@ fun AppScreen(
                         )
                         2 -> MembersTab(status, onMember = { dialog = Dialog.MemberDetail(it) })
                         3 -> ChatTab(status)
-                        else -> SettingsTab(status, onAction = { dialog = it }, onVoiceChat = onVoiceChat, onVoiceTest = onVoiceTest, onRefresh = EngineHolder::refreshUi)
+                        else -> SettingsTab(status, onAction = { dialog = it }, onVoiceChat = onVoiceChat, onRefresh = EngineHolder::refreshUi)
                             }
                         }
                     }
@@ -494,33 +494,12 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
     }
 }
 
-@Composable private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVoiceChat: () -> Unit, onVoiceTest: () -> Unit, onRefresh: () -> Unit) {
-    val context = LocalContext.current
-    val voiceActive by VoiceChat.active.collectAsState()
-    val voiceTesting by VoiceChat.testing.collectAsState()
-    val diagnostics by VoiceChat.diagnostics.collectAsState()
-    val inputGain by VoiceChat.inputGain.collectAsState()
-    val outputGain by VoiceChat.outputGain.collectAsState()
+@Composable private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVoiceChat: () -> Unit, onRefresh: () -> Unit) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        item { Text("Control center", color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text("Manage identity, network and relay behavior.", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 5.dp)) }
+        item { Text("Settings", color = NeuralText, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold); Text("Manage identity, network, voice and relays.", color = NeuralMuted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp, bottom = 5.dp)) }
         item { SettingButton("Refresh interface", "Re-read network status and member presence", Icons.Default.Refresh, onClick = onRefresh, accent = NeuralCyan) }
         item { SettingButton("Profile", "Edit shared picture, name and short bio", Icons.Default.AccountCircle, onClick = { onAction(Dialog.Profile) }) }
-        item { SettingButton("Voice chat", if (voiceActive) "Microphone live · tap to mute" else "Talk with authenticated network members", Icons.Default.Mic, onClick = onVoiceChat, accent = if (voiceActive) Color(0xFF63F5B0) else NeuralCyan) }
-        item { SettingButton("Test voice chat", if (voiceTesting) "Playing microphone loopback…" else "Check microphone and speaker locally", Icons.Default.Mic, onClick = onVoiceTest, accent = NeuralViolet) }
-        item {
-            GlassCard(Modifier.fillMaxWidth()) {
-                Text("Advanced audio", color = NeuralText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text("${diagnostics.route} · ${diagnostics.estimatedLatencyMs} ms · queue ${diagnostics.queuedFrames}/4 · dropped ${diagnostics.droppedFrames}", color = NeuralMuted, style = MaterialTheme.typography.bodySmall)
-                Text("Input gain ${(inputGain * 100).toInt()}%", color = NeuralMuted, style = MaterialTheme.typography.labelMedium)
-                Slider(value = inputGain, onValueChange = VoiceChat::setInputGain, valueRange = .6f..2.0f)
-                Text("Output gain ${(outputGain * 100).toInt()}%", color = NeuralMuted, style = MaterialTheme.typography.labelMedium)
-                Slider(value = outputGain, onValueChange = VoiceChat::setOutputGain, valueRange = .6f..2.0f)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = diagnostics.route == "earpiece", onClick = { VoiceChat.setSpeakerOutput(context, false) }, label = { Text("Earpiece") })
-                    FilterChip(selected = diagnostics.route == "speaker", onClick = { VoiceChat.setSpeakerOutput(context, true) }, label = { Text("Speaker") })
-                }
-            }
-        }
+        item { VoicePanel(status, onVoiceChat) }
         if (status != null) item { SettingButton("Add friend", "Invite a device with a QR code or share link", Icons.Default.People, onClick = { onAction(Dialog.FriendInvite) }) }
         item { SettingButton("Network settings", "Rename, freeze, tickets and administration", Icons.Default.Lan, onClick = { onAction(Dialog.Settings) }) }
         item { SettingButton("Activity log", "Review authenticated network events", Icons.Default.Tune, onClick = { onAction(Dialog.AuditLog) }) }
@@ -543,6 +522,111 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
+    val context = LocalContext.current
+    val active by VoiceChat.active.collectAsState()
+    val starting by VoiceChat.starting.collectAsState()
+    val error by VoiceChat.error.collectAsState()
+    val muted by VoiceChat.muted.collectAsState()
+    val route by VoiceChat.route.collectAsState()
+    val speakingPeers by VoiceChat.speakingPeers.collectAsState()
+    val localSpeaking by VoiceChat.localSpeaking.collectAsState()
+    val speakingNames = status?.members
+        ?.filter { it.nodeId in speakingPeers }
+        ?.map { it.profileName ?: it.hostname ?: "Member" }
+        .orEmpty()
+    val onlineMembers = status?.members?.count { it.online && !it.isSelf } ?: 0
+    GlassCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Default.Mic,
+                contentDescription = null,
+                tint = if (active) Color(0xFF63F5B0) else NeuralCyan,
+                modifier = Modifier.size(24.dp),
+            )
+            Column(Modifier.weight(1f).padding(start = 13.dp)) {
+                Text("Voice chat", color = NeuralText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    when {
+                        starting -> "Starting microphone…"
+                        active && muted -> "Live · microphone muted"
+                        active -> "Live · microphone on"
+                        onlineMembers == 0 -> "Join a network and wait for a member"
+                        else -> "$onlineMembers member${if (onlineMembers == 1) "" else "s"} ready for voice"
+                    },
+                    color = NeuralMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (active) {
+                Text(
+                    if (muted) "MUTED" else "LIVE",
+                    color = if (muted) NeuralMuted else Color(0xFF63F5B0),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        error?.let {
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(onClick = onToggle, enabled = !starting, modifier = Modifier.weight(1f)) {
+                Text(when {
+                    starting -> "Starting…"
+                    active -> "Stop voice"
+                    else -> "Start voice"
+                })
+            }
+            if (active) {
+                OutlinedButton(onClick = { VoiceChat.setMuted(!muted) }) {
+                    Text(if (muted) "Unmute" else "Mute")
+                }
+            }
+        }
+        AnimatedVisibility(
+            visible = active,
+            enter = fadeIn() + slideInVertically { it / 4 },
+            exit = fadeOut() + slideOutVertically { it / 4 },
+        ) {
+            Column(Modifier.padding(top = 10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = route == "speaker",
+                        onClick = { VoiceChat.setSpeakerOutput(context, true) },
+                        label = { Text("Speaker") },
+                    )
+                    FilterChip(
+                        selected = route == "earpiece",
+                        onClick = { VoiceChat.setSpeakerOutput(context, false) },
+                        label = { Text("Earpiece") },
+                    )
+                }
+                Text(
+                    when {
+                        localSpeaking -> "You are speaking"
+                        speakingNames.isNotEmpty() -> speakingNames.joinToString(", ") + " speaking"
+                        else -> "Connected · listening"
+                    },
+                    color = if (localSpeaking || speakingNames.isNotEmpty()) Color(0xFF63F5B0) else NeuralMuted,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
         }
     }
 }
