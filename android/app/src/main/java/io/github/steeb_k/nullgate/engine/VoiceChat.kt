@@ -67,6 +67,8 @@ object VoiceChat {
     val route: StateFlow<String> = _route.asStateFlow()
     private val _localSpeaking = MutableStateFlow(false)
     val localSpeaking: StateFlow<Boolean> = _localSpeaking.asStateFlow()
+    private val _voiceLevel = MutableStateFlow(0)
+    val voiceLevel: StateFlow<Int> = _voiceLevel.asStateFlow()
     private val _speakingPeers = MutableStateFlow<Set<String>>(emptySet())
     val speakingPeers: StateFlow<Set<String>> = _speakingPeers.asStateFlow()
 
@@ -303,6 +305,7 @@ object VoiceChat {
                 }
                 val level = averageLevel(frame)
                 _localSpeaking.value = level > 380
+                _voiceLevel.value = level
                 if (!_muted.value) {
                     EngineHolder.broadcastVoice(applyGain(frame, 1.0f))
                 }

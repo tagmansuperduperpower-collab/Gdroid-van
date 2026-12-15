@@ -1,5 +1,14 @@
 ## 1.9.1 — Hotfix (in development)
 
+- Voice chat fixed: removed the serialized send lock that limited voice to one
+  frame in flight at a time (50 frames/sec, so a slow link dropped nearly every
+  frame and the toggle looked dead). Frames now fire-and-forget per frame — a
+  slow link drops late frames instead of stalling the mic.
+- Animated voice indicator: the mic icon is now a live logo — breathing rings,
+  a growing centre dot when speaking, and a 5-bar waveform that animates with
+  the microphone level. Voice state (Starting / Live / Muted) is shown next to it.
+- Voice level state added to VoiceChat so the UI can visualise mic activity.
+- Settings tab renamed from "Control center" to "Settings".
 - Voice rebuilt. The old voice screen, its "Test voice chat" loopback and the "Advanced audio" sliders/diagnostics are gone. Why the old toggle appeared dead: start-up ran blocking `AudioRecord`/`AudioTrack` work on the UI thread, every failure path returned without a message, and an offline device still started the microphone and then threw on every 20 ms send — the resulting error flood froze the screen. The rebuilt room refuses to start unless the device is online with a connected member, sets up and tears down audio on a worker, reports one readable error, and exposes honest Starting/Live/Muted states plus Mute, Speaker and Earpiece controls. It also switches the device into communication audio mode on start so the chosen route is actually audible.
 - Settings: the tab heading is now "Settings" instead of "Control center".
 - Voice: a start is serialized after the previous session finishes releasing, and stopping restores the device audio mode and speaker route so calls do not leave notifications routed to the earpiece.

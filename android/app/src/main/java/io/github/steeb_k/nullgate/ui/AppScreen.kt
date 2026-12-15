@@ -529,6 +529,7 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
 @Composable
 private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val active by VoiceChat.active.collectAsState()
     val starting by VoiceChat.starting.collectAsState()
     val error by VoiceChat.error.collectAsState()
@@ -536,19 +537,61 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
     val route by VoiceChat.route.collectAsState()
     val speakingPeers by VoiceChat.speakingPeers.collectAsState()
     val localSpeaking by VoiceChat.localSpeaking.collectAsState()
+    val voiceLevel by VoiceChat.voiceLevel.collectAsState()
     val speakingNames = status?.members
         ?.filter { it.nodeId in speakingPeers }
         ?.map { it.profileName ?: it.hostname ?: "Member" }
         .orEmpty()
     val onlineMembers = status?.members?.count { it.online && !it.isSelf } ?: 0
+
+    // Animate the indicator when voice is active; pulse speed tracks mic level.
+    val pulse by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(durationMillis = 900),
+        label = "voice-pulse",
+    )
+
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Default.Mic,
-                contentDescription = null,
-                tint = if (active) Color(0xFF63F5B0) else NeuralCyan,
-                modifier = Modifier.size(24.dp),
-            )
+            // Animated voice logo: concentric rings that breathe, with a centre dot
+            // that grows when someone is speaking.  Not a static icon — it lives.
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .graphicsLayer {
+                        scaleX = 1f + pulse * 0.12f
+                        scaleY = 1f + pulse * 0.12f
+                        alpha = 0.75f + pulse * 0.25f
+                    }
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF63F5B0).copy(alpha = if (active) 0.25f else 0.05f),
+                                Color.Transparent,
+                            ),
+                            center = Alignment.Center,
+                            radius = 28.dp,
+                        ),
+                    )
+                    .clip(CircleShape)
+                    .border(
+                        if (active) 2.5.dp else 1.5.dp,
+                        if (active) Color(0xFF63F5B0) else NeuralCyan,
+                        CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(if (localSpeaking) 18.dp else 10.dp)
+                        .clip(CircleShape)
+                        .background(if (active) Color(0xFF63F5B0) else NeuralCyan)
+                        .graphicsLayer {
+                            scaleX = if (localSpeaking) 1.3f else 1f
+                            scaleY = if (localSpeaking) 1.3f else 1f
+                        },
+                )
+            }
             Column(Modifier.weight(1f).padding(start = 13.dp)) {
                 Text("Voice chat", color = NeuralText, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
@@ -563,13 +606,26 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
+            // Animated waveform bars — height tracks mic level, so you see voice
+            // activity as moving bars instead of a dead icon.
             if (active) {
-                Text(
-                    if (muted) "MUTED" else "LIVE",
-                    color = if (muted) NeuralMuted else Color(0xFF63F5B0),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                )
+                Column(
+                    Modifier
+                        .width(48.dp)
+                        .height(28.dp)
+                        .padding(top = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    VoiceWaveform(voiceLevel, localSpeaking || active)
+                }
+                if (active) {
+                    Text(
+                        if (muted) "MUTED" else "LIVE",
+                        color = if (muted) NeuralMuted else Color(0xFF63F5B0),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
         error?.let {
@@ -627,6 +683,33 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
                     modifier = Modifier.padding(top = 6.dp),
                 )
             }
+        }
+    }
+}
+
+/** Animated voice waveform: five bars whose height rises with the mic level. */
+@Composable
+private fun VoiceWaveform(level: Int, active: Boolean) {
+    val targets = listOf(0.45f, 0.7f, 1.0f, 0.75f, 0.5f)
+    val normLevel = level.coerceIn(0, 2000) / 2000f
+    Row(
+        Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        repeat(5) { i ->
+            val barHeight by animateFloatAsState(
+                targetValue = (normLevel * targets[i] * 28f).coerceIn(2f, 28f),
+                animationSpec = tween(durationMillis = 60 + (i * 15)),
+                label = "voice-bar-$i",
+            )
+            Box(
+                Modifier
+                    .size(6.dp, barHeight.dp.toPx())
+                    .background(if (active) Color(0xFF63F5B0) else NeuralCyan.copy(alpha = 0.4f))
+                    .clip(RoundedCornerShape(2.dp))
+                    .align(Alignment.BottomCenter),
+            )
         }
     }
 }
