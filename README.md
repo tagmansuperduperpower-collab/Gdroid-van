@@ -1,6 +1,6 @@
 # Gdroid van
 
-Gdroid van adalah **fork penuh daripada nullgate untuk Android. Projek ini dibawa dan dikembangkan oleh **Sham**, selaku owner server Discord community Gvan.
+Gdroid van adalah **fork penuh daripada nullgate** untuk Android. Projek ini dibawa dan dikembangkan oleh **Sham**, selaku owner server Discord community Gvan.
 
 ## Tentang Gdroid van
 
