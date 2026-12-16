@@ -7,6 +7,9 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
+        // Google's Maven Central mirror first: repo.maven.apache.org has been
+        // answering CI runners with HTTP 429 (rate limited) on cold caches.
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -16,6 +19,8 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Same Maven Central mirror as above, ahead of the rate-limited origin.
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
         mavenCentral()
         // The Kotlin support class for rustls-platform-verifier (iroh's relay TLS
         // verifier) ships as an AAR inside the `rustls-platform-verifier-android`
