@@ -1,4 +1,4 @@
-## 1.9.1 — Hotfix (in development)
+## 1.9.2 — Big update
 
 - GVAN intro rebuilt: warp-speed streaks, rotating arcs, staggered GVAN
   letters, double shockwave with camera shake, light beam, then the mark arcs

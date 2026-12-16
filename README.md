@@ -1,4 +1,4 @@
-# Gdroid van
+![GVAN](img/gvan-icon.png)
 
 Gdroid van adalah **fork penuh daripada [Nullgate](https://github.com/steeb-k/nullgate)** untuk Android. Projek ini dibawa dan dikembangkan oleh **Sham**, selaku owner server Discord community Nullgate.
 
