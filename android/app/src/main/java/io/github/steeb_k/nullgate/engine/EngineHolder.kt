@@ -135,6 +135,8 @@ object EngineHolder {
         val text: String,
         val timestamp: Long,
         val system: Boolean,
+        val replySender: String? = null,
+        val replyText: String? = null,
     ) {
         val key: String get() = "$senderId-$timestamp-${text.hashCode()}"
     }
@@ -214,8 +216,16 @@ object EngineHolder {
                 VoiceChat.receiveFromPeer(peerId, payload)
             }
 
-            override fun onChatMessage(senderId: String, displayName: String, text: String, timestamp: ULong, system: Boolean) {
-                val item = ChatItem(senderId, displayName, text, timestamp.toLong(), system)
+            override fun onChatMessage(
+                senderId: String,
+                displayName: String,
+                text: String,
+                replySender: String?,
+                replyText: String?,
+                timestamp: ULong,
+                system: Boolean,
+            ) {
+                val item = ChatItem(senderId, displayName, text, timestamp.toLong(), system, replySender, replyText)
                 val current = _chatMessages.value
                 if (current.any { it.key == item.key }) return
                 // History replay can deliver earlier messages after newer ones;
@@ -557,12 +567,13 @@ object EngineHolder {
     }
 
     /** Send text only; there are intentionally no file/photo/video/audio send APIs. */
-    fun sendChatMessage(text: String) {
+    fun sendChatMessage(text: String, replyTo: Pair<String, String>? = null) {
         // The call blocks while gossip broadcasts, so it belongs off the Compose
         // thread: running it inline froze the input and made a slow radio look
-        // like "chat is broken".
+        // like "chat is broken". The quote travels as "sender\u001ftext".
+        val encodedReply = replyTo?.let { (sender, quoted) -> "$sender\u001f$quoted" }
         scope.launch {
-            runCatching { requireEngine().sendChatMessage(text) }
+            runCatching { requireEngine().sendChatMessage(text, encodedReply) }
                 .onFailure { emit("Chat message failed: ${it.message}") }
         }
     }

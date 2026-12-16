@@ -45,8 +45,8 @@ use crate::node::IrohNode;
 use crate::presence::Locations;
 use crate::presence::{GossipMsg, Presence, PresenceTracker};
 use crate::social::{
-    ChatText, LocalProfile, ProfileCard, SocialBook, SocialFrame, TypingState, MAX_CHAT_TEXT,
-    MAX_PROFILE_AVATAR_BYTES, MAX_PROFILE_BIO, MAX_PROFILE_NAME,
+    ChatQuote, ChatText, LocalProfile, ProfileCard, SocialBook, SocialFrame, TypingState,
+    MAX_CHAT_QUOTE, MAX_CHAT_TEXT, MAX_PROFILE_AVATAR_BYTES, MAX_PROFILE_BIO, MAX_PROFILE_NAME,
 };
 use crate::roster::{now_ms, sign, Config, Id, InviteCheck, InviteKind, Nonce, Op, Role, Roster};
 use crate::router::{clamp_tcp_mss, dst_ipv4, is_own_underlay, RouteTable};
@@ -394,6 +394,8 @@ pub enum EngineEvent {
         sender_id: String,
         display_name: String,
         text: String,
+        /// Quoted message this one replies to (sender name + excerpt).
+        reply_to: Option<ChatQuote>,
         timestamp: u64,
         system: bool,
     },
@@ -794,13 +796,32 @@ impl Engine {
     /// Rebuilt chat: sign one bounded text message, queue it in the bounded
     /// history (so a temporarily disconnected member gets it on reconnect), and
     /// send it over every live mesh connection.
-    pub async fn broadcast_chat_message(&self, text: String) -> Result<()> {
+    pub async fn broadcast_chat_message(
+        &self,
+        text: String,
+        reply_to: Option<String>,
+    ) -> Result<()> {
         let text = text.trim().to_string();
         anyhow::ensure!(!text.is_empty(), "chat message can't be empty");
         anyhow::ensure!(
             text.chars().count() <= MAX_CHAT_TEXT,
             "chat message is limited to 2000 characters"
         );
+        // The quote arrives from the UI as "sender\u{1f}text"; bound both
+        // halves so a malformed or huge quote can never be signed.
+        let quote = reply_to.and_then(|raw| {
+            let (sender, quoted) = raw.split_once('\u{1f}')?;
+            let sender: String = sender.trim().chars().take(MAX_PROFILE_NAME).collect();
+            let quoted: String = quoted.trim().chars().take(MAX_CHAT_QUOTE).collect();
+            if sender.is_empty() || quoted.is_empty() {
+                None
+            } else {
+                Some(ChatQuote {
+                    sender,
+                    text: quoted,
+                })
+            }
+        });
         let net_id = {
             let st = self.inner.state.lock().await;
             st.config
@@ -818,6 +839,7 @@ impl Engine {
                 &self.inner.device_key,
                 display_name.clone(),
                 text.clone(),
+                quote.clone(),
                 ts,
             );
             if self.inner.social.lock().unwrap().accept_chat(&candidate) {
@@ -835,6 +857,7 @@ impl Engine {
             sender_id: data_encoding::HEXLOWER.encode(&self.inner.my_id),
             display_name,
             text,
+            reply_to: quote,
             timestamp: ts,
             system: false,
         });
@@ -2172,6 +2195,7 @@ async fn apply_control_msg(ti: &Arc<Inner>, net_id: &Id, originator_id: &Id, msg
                         sender_id: data_encoding::HEXLOWER.encode(&p.node_id),
                         display_name: "Sistem".into(),
                         text: format!("{} ahli telah masuk", p.hostname),
+                        reply_to: None,
                         timestamp: p.ts,
                         system: true,
                     });
@@ -4206,6 +4230,7 @@ async fn accept_remote_chat(
             sender_id: data_encoding::HEXLOWER.encode(&chat.node_id),
             display_name: chat.display_name,
             text: chat.text,
+            reply_to: chat.reply_to,
             timestamp: chat.ts,
             system: false,
         });

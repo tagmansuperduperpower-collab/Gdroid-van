@@ -168,6 +168,7 @@ struct TextSigningView<'a> {
     node_id: &'a Id,
     display_name: &'a str,
     text: &'a str,
+    reply_to: &'a str,
     ts: u64,
 }
 
@@ -180,6 +181,7 @@ fn text_signing_bytes(view: &TextSigningView<'_>) -> Vec<u8> {
         node_id: &'a Id,
         display_name: &'a str,
         text: &'a str,
+        reply_to: &'a str,
         ts: u64,
     }
     let mut buf = Vec::new();
@@ -191,6 +193,7 @@ fn text_signing_bytes(view: &TextSigningView<'_>) -> Vec<u8> {
             node_id: view.node_id,
             display_name: view.display_name,
             text: view.text,
+            reply_to: view.reply_to,
             ts: view.ts,
         },
         &mut buf,
@@ -254,8 +257,28 @@ pub struct ChatText {
     pub node_id: Id,
     pub display_name: String,
     pub text: String,
+    /// Quoted message this one answers, if any. Signed along with the text.
+    #[serde(default)]
+    pub reply_to: Option<ChatQuote>,
     pub ts: u64,
     pub signature: Vec<u8>,
+}
+
+/// A short excerpt of the message being replied to, carried inside
+/// [`ChatText`] so every member renders the same quote.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct ChatQuote {
+    pub sender: String,
+    pub text: String,
+}
+
+pub const MAX_CHAT_QUOTE: usize = 240;
+
+fn quote_signing_text(reply_to: &Option<ChatQuote>) -> String {
+    match reply_to {
+        Some(q) => format!("{}\u{1f}{}", q.sender, q.text),
+        None => String::new(),
+    }
 }
 
 impl ChatText {
@@ -264,15 +287,18 @@ impl ChatText {
         key: &SigningKey,
         display_name: String,
         text: String,
+        reply_to: Option<ChatQuote>,
         ts: u64,
     ) -> Self {
         let node_id = key.verifying_key().to_bytes();
+        let quote = quote_signing_text(&reply_to);
         let sig = key.sign(&text_signing_bytes(&TextSigningView {
             kind: "chat",
             network_id: &network_id,
             node_id: &node_id,
             display_name: &display_name,
             text: &text,
+            reply_to: &quote,
             ts,
         }));
         Self {
@@ -280,6 +306,7 @@ impl ChatText {
             node_id,
             display_name,
             text,
+            reply_to,
             ts,
             signature: sig.to_bytes().to_vec(),
         }
@@ -294,6 +321,15 @@ impl ChatText {
         {
             return false;
         }
+        if let Some(q) = &self.reply_to {
+            if q.sender.chars().count() > MAX_PROFILE_NAME
+                || q.text.trim().is_empty()
+                || q.text.chars().count() > MAX_CHAT_QUOTE
+            {
+                return false;
+            }
+        }
+        let quote = quote_signing_text(&self.reply_to);
         verify_sig(
             &self.node_id,
             &self.signature,
@@ -303,6 +339,7 @@ impl ChatText {
                 node_id: &self.node_id,
                 display_name: &self.display_name,
                 text: &self.text,
+                reply_to: &quote,
                 ts: self.ts,
             }),
         )
@@ -531,7 +568,7 @@ mod tests {
     fn chat_and_typing_signatures_verify_and_reject_forgery() {
         let net = [3u8; 32];
         let k = key(9);
-        let msg = ChatText::signed(net, &k, "Alice".into(), "Hello group".into(), 42);
+        let msg = ChatText::signed(net, &k, "Alice".into(), "Hello group".into(), None, 42);
         assert!(msg.verify(&net));
         let typing = TypingState::signed(net, &k, "Alice".into(), true, 43);
         assert!(typing.verify(&net));
@@ -547,21 +584,62 @@ mod tests {
     }
 
     #[test]
+    fn chat_reply_quote_is_signed_and_bounded() {
+        let net = [3u8; 32];
+        let k = key(9);
+        let quote = ChatQuote {
+            sender: "Bob".into(),
+            text: "original".into(),
+        };
+        let msg = ChatText::signed(
+            net,
+            &k,
+            "Alice".into(),
+            "answer".into(),
+            Some(quote.clone()),
+            42,
+        );
+        assert!(msg.verify(&net));
+        let mut tampered = msg.clone();
+        tampered.reply_to = Some(ChatQuote {
+            sender: "Bob".into(),
+            text: "forged".into(),
+        });
+        assert!(!tampered.verify(&net));
+        let mut dropped = msg;
+        dropped.reply_to = None;
+        assert!(!dropped.verify(&net));
+        let huge = ChatText::signed(
+            net,
+            &k,
+            "Alice".into(),
+            "answer".into(),
+            Some(ChatQuote {
+                sender: "Bob".into(),
+                text: "x".repeat(MAX_CHAT_QUOTE + 1),
+            }),
+            43,
+        );
+        assert!(!huge.verify(&net));
+    }
+
+    #[test]
     fn chat_bounds_reject_empty_and_oversized_payloads() {
         let net = [3u8; 32];
         let k = key(9);
-        assert!(!ChatText::signed(net, &k, "Alice".into(), "   ".into(), 42).verify(&net));
+        assert!(!ChatText::signed(net, &k, "Alice".into(), "   ".into(), None, 42).verify(&net));
         assert!(
             !ChatText::signed(
                 net,
                 &k,
                 "Alice".into(),
                 "x".repeat(MAX_CHAT_TEXT + 1),
+                None,
                 42
             )
             .verify(&net)
         );
-        assert!(!ChatText::signed(net, &k, " ".into(), "Hello".into(), 42).verify(&net));
+        assert!(!ChatText::signed(net, &k, " ".into(), "Hello".into(), None, 42).verify(&net));
         assert!(!TypingState::signed(net, &k, " ".into(), true, 42).verify(&net));
     }
 
@@ -577,7 +655,7 @@ mod tests {
         assert!(!book.record_profile(&p0));
         assert_eq!(book.profile(&id).unwrap().display_name, "New");
 
-        let msg = ChatText::signed(net, &k, "Alice".into(), "hi".into(), 42);
+        let msg = ChatText::signed(net, &k, "Alice".into(), "hi".into(), None, 42);
         assert!(book.accept_chat(&msg));
         assert!(!book.accept_chat(&msg));
         assert_eq!(book.history().len(), 1);
@@ -591,6 +669,7 @@ mod tests {
             &key(2),
             "Alice".into(),
             "hello".into(),
+            None,
             1,
         ));
         let mut buf = Vec::new();

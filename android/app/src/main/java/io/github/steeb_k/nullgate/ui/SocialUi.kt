@@ -17,6 +17,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -61,8 +63,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,7 +82,6 @@ import uniffi.ipn_mobile.NetworkStatus
 private val ChatBg = Color(0xFF070A18)
 private val ChatPanel = Color(0xFF111832)
 private val ChatPanelBright = Color(0xFF182445)
-private val ChatCyan = Color(0xFF72E7FF)
 private val ChatText = Color(0xFFF5F5FF)
 private val ChatMuted = Color(0xFFABB8DD)
 
@@ -92,6 +96,7 @@ fun ChatTab(status: NetworkStatus?) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
+    var replyTo by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     if (status == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -162,6 +167,11 @@ fun ChatTab(status: NetworkStatus?) {
                             item = item,
                             own = item.senderId == status.selfNodeId,
                             member = status.members.firstOrNull { it.nodeId == item.senderId },
+                            onReply = {
+                                val who = if (item.senderId == status.selfNodeId) "You"
+                                else item.displayName.ifBlank { "Member" }
+                                replyTo = who to item.text.take(160)
+                            },
                             modifier = Modifier.animateItem(),
                         )
                     }
@@ -175,10 +185,48 @@ fun ChatTab(status: NetworkStatus?) {
         ) {
             Text(
                 typingUsers.values.joinToString(", ") + " typing…",
-                color = ChatCyan,
+                color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
             )
+        }
+        AnimatedVisibility(
+            visible = replyTo != null,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+        ) {
+            val replying = replyTo
+            if (replying != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ChatPanel)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(width = 3.dp, height = 34.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                    Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                        Text(
+                            "Replying to ${replying.first}",
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            replying.second,
+                            color = ChatMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    TextButton(onClick = { replyTo = null }) { Text("Cancel", color = ChatMuted) }
+                }
+            }
         }
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
             OutlinedTextField(
@@ -195,7 +243,8 @@ fun ChatTab(status: NetworkStatus?) {
                 onClick = {
                     val text = draft.trim()
                     if (text.isNotEmpty()) {
-                        EngineHolder.sendChatMessage(text)
+                        EngineHolder.sendChatMessage(text, replyTo)
+                        replyTo = null
                         draft = ""
                         scope.launch {
                             if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
@@ -208,7 +257,7 @@ fun ChatTab(status: NetworkStatus?) {
                     .fluidPress(sendSource)
                     .size(52.dp)
                     .clip(CircleShape)
-                    .background(if (draft.trim().isNotEmpty()) ChatCyan else ChatPanelBright),
+                    .background(if (draft.trim().isNotEmpty()) MaterialTheme.colorScheme.primary else ChatPanelBright),
             ) {
                 Icon(Icons.Default.Send, contentDescription = "Send message", tint = ChatBg)
             }
@@ -217,7 +266,13 @@ fun ChatTab(status: NetworkStatus?) {
 }
 
 @Composable
-private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean, member: MemberView? = null, modifier: Modifier = Modifier) {
+private fun ChatBubble(
+    item: EngineHolder.ChatItem,
+    own: Boolean,
+    member: MemberView? = null,
+    onReply: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
     if (item.system) {
         Text(
             item.text,
@@ -241,7 +296,37 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean, member: Member
             runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
         }
     }
-    Row(modifier.fillMaxWidth(), horizontalArrangement = if (own) Arrangement.End else Arrangement.Start) {
+    // Swipe a message sideways to quote it in the reply bar. The bubble follows
+    // the finger a little so the gesture feels connected, then springs back.
+    var dragX by remember(item.key) { mutableStateOf(0f) }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .pointerInput(item.key) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (kotlin.math.abs(dragX) > 90f) onReply()
+                        dragX = 0f
+                    },
+                    onDragCancel = { dragX = 0f },
+                ) { _, dragAmount ->
+                    dragX = (dragX + dragAmount).coerceIn(-140f, 140f)
+                }
+            },
+    ) {
+    if (kotlin.math.abs(dragX) > 24f) {
+        Text(
+            "Reply",
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(if (own) Alignment.CenterStart else Alignment.CenterEnd),
+        )
+    }
+    Row(
+        Modifier.fillMaxWidth().offset { IntOffset(dragX.roundToInt(), 0) },
+        horizontalArrangement = if (own) Arrangement.End else Arrangement.Start,
+    ) {
         Surface(
             color = if (own) Color(0xFF1F6A65) else tint,
             shape = RoundedCornerShape(
@@ -272,7 +357,7 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean, member: Member
                     ) {
                         Text(
                             if (own) "You" else item.displayName.ifBlank { "Member" },
-                            color = ChatCyan,
+                            color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -298,6 +383,32 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean, member: Member
                         style = MaterialTheme.typography.labelSmall,
                     )
                 }
+                if (item.replySender != null && item.replyText != null) {
+                    Column(
+                        Modifier
+                            .padding(top = 6.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = 0.24f))
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            item.replySender,
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            item.replyText,
+                            color = ChatText.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 Text(
                     item.text,
                     color = ChatText,
@@ -306,6 +417,7 @@ private fun ChatBubble(item: EngineHolder.ChatItem, own: Boolean, member: Member
                 )
             }
         }
+    }
     }
 }
 
@@ -348,7 +460,7 @@ fun ProfileDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
                             Text(
                                 "${kind.replaceFirstChar { it.uppercase() }} · shared with the network",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = ChatCyan,
+                                color = MaterialTheme.colorScheme.primary,
                             )
                             Text(
                                 profile.bio.ifBlank { "No bio yet" },

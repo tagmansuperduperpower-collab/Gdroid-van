@@ -10,7 +10,10 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalContext
 
 private val NeuralDarkColors = darkColorScheme(
     primary = Color(0xFF72E7FF),
@@ -37,8 +40,18 @@ private val NeuralDarkColors = darkColorScheme(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NullgateTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    remember { AccentStore.init(context); true }
+    val accent = rememberAccentColor()
+    val scheme = NeuralDarkColors.copy(
+        primary = accent,
+        onPrimary = Color(0xFF04121A),
+        primaryContainer = accent.copy(alpha = 0.28f).compositeOver(NeuralDarkColors.surface),
+        onPrimaryContainer = Color(0xFFF5F5FF),
+        secondary = accent,
+    )
     MaterialTheme(
-        colorScheme = NeuralDarkColors,
+        colorScheme = scheme,
         typography = Typography(),
     ) {
         // Every tap used to flash a near-white press highlight (the ripple is

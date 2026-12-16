@@ -283,6 +283,8 @@ pub trait EventListener: Send + Sync + 'static {
         sender_id: String,
         display_name: String,
         text: String,
+        reply_sender: Option<String>,
+        reply_text: Option<String>,
         timestamp: u64,
         system: bool,
     );
@@ -353,10 +355,12 @@ impl MobileEngine {
 
     /// Send a text-only message to the network chat. Media and file payloads have
     /// no mobile-engine API and therefore cannot be sent through this feature.
-    pub fn send_chat_message(&self, text: String) -> Result<()> {
+    /// `reply_to`, when present, is `"sender\u{1f}quoted text"` for the message
+    /// being answered.
+    pub fn send_chat_message(&self, text: String, reply_to: Option<String>) -> Result<()> {
         Ok(self
             .rt
-            .block_on(async { self.inner.engine.broadcast_chat_message(text).await })?)
+            .block_on(async { self.inner.engine.broadcast_chat_message(text, reply_to).await })?)
     }
 
     /// Broadcast the current typing state; this is transient and not chat history.
@@ -702,11 +706,24 @@ async fn event_bridge(inner: Arc<Inner>, mut rx: broadcast::Receiver<EngineEvent
                 sender_id,
                 display_name,
                 text,
+                reply_to,
                 timestamp,
                 system,
-            }) => inner
-                .listener
-                .on_chat_message(sender_id, display_name, text, timestamp, system),
+            }) => {
+                let (reply_sender, reply_text) = match reply_to {
+                    Some(q) => (Some(q.sender), Some(q.text)),
+                    None => (None, None),
+                };
+                inner.listener.on_chat_message(
+                    sender_id,
+                    display_name,
+                    text,
+                    reply_sender,
+                    reply_text,
+                    timestamp,
+                    system,
+                )
+            }
             Ok(EngineEvent::ChatTyping {
                 sender_id,
                 display_name,

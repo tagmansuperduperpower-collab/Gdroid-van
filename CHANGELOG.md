@@ -1,5 +1,11 @@
 ## 1.9.1 — Hotfix (in development)
 
+- Reply in chat: swipe any message sideways to quote it, see the quoted
+  preview in the input bar, and the sent bubble shows the quoted sender and
+  excerpt. The quote is signed with the message.
+- Accent colours: Settings now offers presets (Cyan, Violet, Emerald, Rose,
+  Amber), a custom hue slider, and an animated rainbow accent that cycles the
+  whole app's primary colour.
 - Startup intro: the GVAN logo appears, slides left while the creators' credit
   "sham & slanZN" emerges, then the intro fades into the app.
 - Chat bubbles now show each member's avatar with a Host (green) / Guest (white)
