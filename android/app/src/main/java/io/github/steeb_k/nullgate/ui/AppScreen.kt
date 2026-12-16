@@ -494,7 +494,7 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (speaking) Icon(Icons.Default.Mic, contentDescription = "Speaking", tint = Color(0xFF63F5B0), modifier = Modifier.size(20.dp))
                 Text(if (m.online) "●" else "○", color = if (m.online) Color(0xFF63F5B0) else NeuralMuted)
-                val ping = m.pingMs
+                val ping = m.pingMs?.toInt()
                 if (m.online && ping != null) {
                     Text(
                         "$ping ms",
