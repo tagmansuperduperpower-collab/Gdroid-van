@@ -257,6 +257,7 @@ fun AppScreen(
 
 @Composable
 private fun NeuralBackdrop(backgroundBase64: String?, backgroundVideoUri: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
     val transition = rememberInfiniteTransition(label = "neural-gradient")
     val drift by transition.animateFloat(
         initialValue = 0f,
@@ -276,7 +277,7 @@ private fun NeuralBackdrop(backgroundBase64: String?, backgroundVideoUri: String
             .drawBehind {
                 drawRect(
                     Brush.radialGradient(
-                        colors = listOf(MaterialTheme.colorScheme.primary.copy(alpha = .10f), Color.Transparent),
+                        colors = listOf(accent.copy(alpha = .10f), Color.Transparent),
                         center = androidx.compose.ui.geometry.Offset(size.width * drift, size.height * .18f),
                         radius = maxOf(size.width, size.height) * .72f,
                     )
