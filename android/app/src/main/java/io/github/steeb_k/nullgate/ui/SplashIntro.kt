@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -45,7 +46,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val IntroNight = Color(0xFF05070F)
+private val IntroNight = Color(0xFF04060D)
 private val IntroText = Color(0xFFF5F5FF)
 private val IntroViolet = Color(0xFFB99AFF)
 private val IntroMuted = Color(0xFF9FB0DA)
@@ -61,14 +62,16 @@ private fun easeOut(p: Float): Float {
 private fun smooth(p: Float): Float = p * p * (3f - 2f * p)
 
 /**
- * GVAN startup intro. A single master timeline drives everything so the
- * phases overlap tightly:
- *  - a glowing core spins in while particles burst outward,
- *  - the GVAN mark settles in with widening letter spacing,
- *  - a shockwave ring fires as the mark slides left and the creators' credit
- *    "sham & slanZN" sweeps in with a light shimmer and a growing glow bar,
- *  - the whole scene zooms and flashes into the app.
- * Tapping anywhere skips it.
+ * GVAN startup intro. One master clock (3.9 s) drives a tight, overlapping
+ * sequence, tap anywhere to skip:
+ *  1. warp-speed streaks rush outward from a glowing core with counter-rotating
+ *     arcs;
+ *  2. the GVAN tile whips in and the four letters pop in one by one;
+ *  3. a double shockwave fires with a camera shake;
+ *  4. the mark arcs left, shrinks and fades out completely *before* the
+ *     creators' credit lands centered — so nothing ever overlaps on any width;
+ *  5. "sham & slanZN" appears letter by letter over a growing glow bar with a
+ *     shimmer sweep and an orbiting spark, then the scene zooms and flashes out.
  */
 @Composable
 fun GvanIntro(onFinished: () -> Unit) {
@@ -86,33 +89,31 @@ fun GvanIntro(onFinished: () -> Unit) {
     }
 
     LaunchedEffect(Unit) {
-        clock.animateTo(1f, tween(durationMillis = 3600, easing = LinearEasing))
+        clock.animateTo(1f, tween(durationMillis = 3900, easing = LinearEasing))
         finish()
     }
 
     if (finished) return
     val p = clock.value
 
-    // Derived timeline values (all in 0..1 unless noted).
-    val appear = easeOut(seg(p, 0f, 0.20f))
-    val letters = easeOut(seg(p, 0.06f, 0.30f))
-    val shock = seg(p, 0.24f, 0.46f)
-    val slide = smooth(seg(p, 0.30f, 0.50f))
-    val credit = easeOut(seg(p, 0.34f, 0.54f))
-    val sub = smooth(seg(p, 0.46f, 0.60f))
-    val breathe = sin(p * PI.toFloat() * 4f) * 0.5f + 0.5f
-    val exit = smooth(seg(p, 0.84f, 1f))
-    val flash = seg(p, 0.80f, 0.92f)
+    val appear = easeOut(seg(p, 0f, 0.16f))
+    val shock = seg(p, 0.22f, 0.44f)
+    val slide = smooth(seg(p, 0.27f, 0.46f))
+    val logoGone = smooth(seg(p, 0.42f, 0.53f))
+    val creditAny = easeOut(seg(p, 0.45f, 0.62f))
+    val sub = smooth(seg(p, 0.60f, 0.72f))
+    val orbit = seg(p, 0.20f, 0.95f)
+    val exit = smooth(seg(p, 0.86f, 1f))
+    val flash = seg(p, 0.82f, 0.95f)
+
+    // Camera shake right after the shockwave: decaying jitter.
+    val shakeEnv = (1f - seg(p, 0.22f, 0.36f)) * if (p >= 0.22f) 1f else 0f
+    val shakeX = sin(p * 260f) * shakeEnv
+    val shakeY = cos(p * 310f) * shakeEnv
 
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .graphicsLayer {
-                val s = 1f + exit * 0.16f
-                scaleX = s
-                scaleY = s
-                alpha = 1f - exit
-            }
             .background(IntroNight)
             .clickable(interactionSource = blocker, indication = null) {
                 scope.launch { clock.snapTo(1f) }
@@ -120,140 +121,214 @@ fun GvanIntro(onFinished: () -> Unit) {
             },
     ) {
         val widthPx = with(LocalDensity.current) { maxWidth.toPx() }
+        val heightPx = with(LocalDensity.current) { maxHeight.toPx() }
 
-        // Ambient glows, expanding rings, particle burst, shimmer band, flash.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val s = 1f + exit * 0.22f
+                    scaleX = s
+                    scaleY = s
+                    rotationZ = exit * 2.5f
+                    translationX = shakeX * widthPx * 0.014f
+                    translationY = shakeY * widthPx * 0.014f
+                    alpha = 1f - exit
+                },
+        ) {
         Canvas(Modifier.fillMaxSize()) {
             val cx = size.width / 2f
             val cy = size.height * 0.44f
             val center = Offset(cx, cy)
 
+            // Ambient colour pools drifting slowly.
             drawCircle(
-                color = accent.copy(alpha = 0.11f),
-                radius = size.width * (0.52f + 0.04f * sin(p * 9f)),
-                center = Offset(size.width * (0.30f + 0.08f * sin(p * 5f)), size.height * 0.28f),
+                color = accent.copy(alpha = 0.12f),
+                radius = size.width * (0.55f + 0.04f * sin(p * 8f)),
+                center = Offset(size.width * (0.28f + 0.09f * sin(p * 4f)), size.height * 0.26f),
             )
             drawCircle(
-                color = IntroViolet.copy(alpha = 0.10f),
-                radius = size.width * 0.60f,
-                center = Offset(size.width * (0.72f - 0.07f * sin(p * 5f)), size.height * 0.64f),
+                color = IntroViolet.copy(alpha = 0.11f),
+                radius = size.width * 0.62f,
+                center = Offset(size.width * (0.74f - 0.08f * sin(p * 4f)), size.height * 0.66f),
             )
 
-            // Rings breathing out from the core while the mark appears.
+            // Warp-speed starfield: streaks accelerate outward from the core.
+            val warp = easeOut(seg(p, 0f, 0.42f)) * 0.75f + seg(p, 0f, 1f) * 0.25f
+            val maxR = size.width * 0.95f
+            for (i in 0 until 80) {
+                val angle = i * 2.39996f // golden angle spreads streaks evenly
+                val seed = ((i * 37) % 100) / 100f
+                val speed = 0.55f + (i % 5) * 0.13f
+                val q = ((seed + warp * speed) % 1f)
+                val r0 = q * q * maxR
+                val r1 = r0 + (0.015f + q * 0.10f) * maxR
+                val dx = cos(angle)
+                val dy = sin(angle)
+                drawLine(
+                    color = if (i % 4 == 0) IntroViolet else accent,
+                    start = Offset(cx + dx * r0, cy + dy * r0),
+                    end = Offset(cx + dx * r1, cy + dy * r1),
+                    strokeWidth = 1.2f + q * 3.2f,
+                    cap = StrokeCap.Round,
+                    alpha = (q * 0.75f).coerceIn(0f, 1f),
+                )
+            }
+
+            // Core glow under the mark.
+            val core = appear * (1f - logoGone)
+            drawCircle(
+                color = accent.copy(alpha = 0.16f * core),
+                radius = size.width * (0.26f + 0.05f * sin(p * 18f)),
+                center = center,
+            )
+
+            // Counter-rotating arcs around the core.
+            val arcAlpha = (core * 0.85f).coerceIn(0f, 1f)
+            if (arcAlpha > 0.01f) {
+                val box = size.width * 0.44f
+                val topLeft = Offset(cx - box / 2f, cy - box / 2f)
+                val arcSize = Size(box, box)
+                drawArc(
+                    color = accent.copy(alpha = arcAlpha),
+                    startAngle = p * 900f,
+                    sweepAngle = 110f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = 6f, cap = StrokeCap.Round),
+                )
+                drawArc(
+                    color = IntroViolet.copy(alpha = arcAlpha * 0.9f),
+                    startAngle = -p * 640f + 180f,
+                    sweepAngle = 80f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = 4f, cap = StrokeCap.Round),
+                )
+            }
+
+            // Thin rings while the mark appears.
             for (i in 0 until 3) {
-                val rp = seg(p, 0.02f + i * 0.05f, 0.30f + i * 0.06f)
+                val rp = seg(p, 0.02f + i * 0.04f, 0.28f + i * 0.05f)
                 if (rp > 0f && rp < 1f) {
                     drawCircle(
-                        color = accent.copy(alpha = 0.35f * (1f - rp)),
-                        radius = size.width * (0.06f + easeOut(rp) * (0.24f + i * 0.08f)),
+                        color = accent.copy(alpha = 0.32f * (1f - rp)),
+                        radius = size.width * (0.06f + easeOut(rp) * (0.24f + i * 0.09f)),
                         center = center,
                         style = Stroke(width = 3f + 3f * (1f - rp)),
                     )
                 }
             }
 
-            // Particle burst: deterministic angles, distances and colours.
-            val burst = easeOut(seg(p, 0.04f, 0.46f))
-            val twinkle = seg(p, 0.50f, 0.90f)
-            for (i in 0 until 40) {
-                val angle = i * (2f * PI.toFloat() / 40f) + (i % 4) * 0.11f
-                val reach = 0.30f + (i % 5) * 0.075f
-                val dist = size.width * (0.06f + burst * reach + twinkle * 0.05f * sin(i.toFloat()))
-                val alpha = if (burst < 1f) {
-                    0.85f * (1f - burst * 0.75f)
-                } else {
-                    0.2f * (0.5f + 0.5f * sin(p * 30f + i.toFloat()))
-                }
-                drawCircle(
-                    color = if (i % 3 == 0) IntroViolet else accent,
-                    radius = (2.2f + (i % 4) * 1.3f) * (1.1f - burst * 0.45f),
-                    center = Offset(center.x + cos(angle) * dist, center.y + sin(angle) * dist),
-                    alpha = alpha.coerceIn(0f, 1f),
-                )
-            }
-
-            // Shockwave ring when the mark starts sliding left.
+            // Double shockwave on impact.
             if (shock > 0f && shock < 1f) {
                 drawCircle(
-                    color = accent.copy(alpha = 0.65f * (1f - shock)),
-                    radius = size.width * 0.10f + easeOut(shock) * size.width * 0.72f,
+                    color = accent.copy(alpha = 0.70f * (1f - shock)),
+                    radius = size.width * 0.10f + easeOut(shock) * size.width * 0.78f,
                     center = center,
-                    style = Stroke(width = 5f + 8f * (1f - shock), cap = StrokeCap.Round),
+                    style = Stroke(width = 6f + 10f * (1f - shock), cap = StrokeCap.Round),
                 )
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.28f * (1f - shock)),
-                    radius = size.width * 0.08f + easeOut(shock) * size.width * 0.46f,
+                    color = Color.White.copy(alpha = 0.35f * (1f - shock)),
+                    radius = size.width * 0.07f + easeOut(shock) * size.width * 0.50f,
                     center = center,
-                    style = Stroke(width = 2f + 3f * (1f - shock)),
+                    style = Stroke(width = 2f + 4f * (1f - shock)),
                 )
             }
 
-            // Orbiting arc around the centre during the hold phase.
-            val orbit = seg(p, 0.25f, 0.95f)
+            // Light beam slicing across as the mark leaves.
+            val beam = seg(p, 0.34f, 0.58f)
+            if (beam > 0f && beam < 1f) {
+                val y = size.height * (0.30f + 0.28f * beam)
+                val x = -size.width * 0.3f + beam * size.width * 1.6f
+                drawLine(
+                    brush = Brush.linearGradient(
+                        listOf(Color.Transparent, accent.copy(alpha = 0.9f * (1f - beam)), Color.Transparent),
+                        start = Offset(0f, y),
+                        end = Offset(size.width, y),
+                    ),
+                    start = Offset(x, y),
+                    end = Offset(x + size.width * 0.65f, y),
+                    strokeWidth = 3f,
+                    cap = StrokeCap.Round,
+                )
+            }
+
+            // Backdrop glow behind the credit.
+            if (creditAny > 0.01f) {
+                drawCircle(
+                    color = accent.copy(alpha = 0.10f * creditAny * (1f - exit)),
+                    radius = size.width * 0.50f,
+                    center = Offset(cx, size.height * 0.46f),
+                )
+            }
+
+            // Orbiting sparks during the credit hold.
             if (orbit > 0f) {
+                val orbitAlpha = (1f - exit) * creditAny
                 drawCircle(
-                    color = accent.copy(alpha = 0.22f * (1f - exit)),
-                    radius = size.width * 0.36f,
+                    color = accent.copy(alpha = 0.22f * orbitAlpha),
+                    radius = size.width * 0.40f,
                     center = center,
-                    style = Stroke(width = 2.5f, cap = StrokeCap.Round),
+                    style = Stroke(width = 2f),
                 )
-                val oa = orbit * 12f
+                val oa = orbit * 11f
                 drawCircle(
-                    color = accent.copy(alpha = 0.85f * (1f - exit)),
+                    color = accent.copy(alpha = 0.95f * orbitAlpha),
                     radius = 5f,
-                    center = Offset(
-                        center.x + cos(oa) * size.width * 0.36f,
-                        center.y + sin(oa) * size.width * 0.36f,
-                    ),
+                    center = Offset(cx + cos(oa) * size.width * 0.40f, cy + sin(oa) * size.width * 0.40f),
                 )
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.75f * (1f - exit)),
+                    color = Color.White.copy(alpha = 0.85f * orbitAlpha),
                     radius = 3.5f,
-                    center = Offset(
-                        center.x + cos(-oa * 0.7f + 2f) * size.width * 0.29f,
-                        center.y + sin(-oa * 0.7f + 2f) * size.width * 0.29f,
-                    ),
+                    center = Offset(cx + cos(-oa * 0.7f + 2f) * size.width * 0.31f, cy + sin(-oa * 0.7f + 2f) * size.width * 0.31f),
                 )
             }
 
-            // Diagonal light shimmer sweeping across as the credit arrives.
-            val shimmer = seg(p, 0.34f, 0.62f)
+            // Diagonal shimmer sweeping across the credit as it lands.
+            val shimmer = seg(p, 0.46f, 0.74f)
             if (shimmer > 0f && shimmer < 1f) {
-                val x = -size.width * 0.5f + shimmer * size.width * 1.9f
+                val x = -size.width * 0.6f + shimmer * size.width * 2.1f
                 drawRect(
                     brush = Brush.linearGradient(
-                        colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent),
+                        colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.20f), Color.Transparent),
                         start = Offset(x, 0f),
-                        end = Offset(x + size.width * 0.34f, size.height * 0.7f),
+                        end = Offset(x + size.width * 0.36f, size.height * 0.8f),
                     ),
                 )
             }
 
             // Exit flash.
             if (flash > 0f) {
-                drawRect(color = accent.copy(alpha = 0.34f * sin(flash * PI.toFloat()) * (1f - exit * 0.5f)))
+                drawRect(color = accent.copy(alpha = 0.42f * sin(flash * PI.toFloat()) * (1f - exit * 0.4f)))
             }
         }
 
-        // GVAN mark: spins/settles in the centre, then slides left.
+        // GVAN mark: whips in at the centre, then arcs left, shrinks and fades
+        // completely before the credit arrives so the two can never collide.
         Row(
             Modifier
                 .align(Alignment.Center)
                 .graphicsLayer {
-                    val s = (0.5f + 0.5f * appear) * (1f - 0.04f * slide) + breathe * 0.012f * (1f - slide)
+                    val s = (0.42f + 0.58f * appear) * (1f - 0.55f * slide) * (1f + 0.02f * sin(p * 22f))
                     scaleX = s
                     scaleY = s
-                    alpha = appear
-                    translationX = -slide * widthPx * 0.26f
-                    translationY = -28.dp.toPx()
+                    alpha = (appear * (1f - logoGone)).coerceIn(0f, 1f)
+                    translationX = -slide * widthPx * 0.34f
+                    translationY = -(24.dp.toPx() + slide * heightPx * 0.10f)
+                    rotationZ = -10f * slide
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 Modifier
-                    .size(76.dp)
+                    .size(74.dp)
                     .graphicsLayer {
-                        rotationZ = -110f * (1f - easeOut(seg(p, 0f, 0.14f)))
-                        rotationY = 55f * (1f - appear)
+                        val tileIn = easeOut(seg(p, 0f, 0.16f))
+                        rotationZ = -140f * (1f - tileIn)
+                        rotationY = 70f * (1f - tileIn)
                     }
                     .clip(RoundedCornerShape(24.dp))
                     .background(Brush.linearGradient(listOf(accent, IntroViolet))),
@@ -261,63 +336,80 @@ fun GvanIntro(onFinished: () -> Unit) {
             ) {
                 Text("G", color = IntroNight, fontSize = 46.sp, fontWeight = FontWeight.Black)
             }
-            Spacer(Modifier.width(16.dp))
-            Text(
-                "GVAN",
-                color = IntroText,
-                fontSize = 42.sp,
-                fontWeight = FontWeight.Black,
-                letterSpacing = (28f - 22f * letters).sp,
-            )
-        }
-
-        // Creators' credit: sweeps in from the right as the mark slides left.
-        Box(
-            Modifier
-                .align(Alignment.Center)
-                .graphicsLayer {
-                    val s = 0.82f + 0.18f * credit
-                    scaleX = s
-                    scaleY = s
-                    alpha = credit
-                    translationX = (1f - credit) * 90.dp.toPx() + widthPx * 0.15f
-                    translationY = -8.dp.toPx()
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.width(14.dp))
+            // Letters of GVAN pop in one by one.
+            "GVAN".forEachIndexed { i, ch ->
+                val li = easeOut(seg(p, 0.04f + i * 0.026f, 0.22f + i * 0.026f))
                 Text(
-                    "sham & slanZN",
-                    color = accent,
-                    fontSize = 21.sp,
+                    ch.toString(),
+                    color = IntroText,
+                    fontSize = 44.sp,
                     fontWeight = FontWeight.Black,
-                    letterSpacing = (7f - 5f * credit).sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(8.dp))
-                Box(
-                    Modifier
-                        .width(64.dp + 92.dp * credit)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(Brush.linearGradient(listOf(accent, IntroViolet, accent))),
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "PRIVATE NETWORK  ·  PEER TO PEER",
-                    color = IntroMuted,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 3.sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
                     modifier = Modifier.graphicsLayer {
-                        alpha = sub
-                        translationY = (1f - sub) * 12.dp.toPx()
+                        alpha = li
+                        translationY = (1f - li) * 34.dp.toPx()
+                        scaleX = 0.5f + 0.5f * li
+                        scaleY = 0.5f + 0.5f * li
+                        rotationZ = (1f - li) * -14f
                     },
                 )
             }
+        }
+
+        // Creators' credit: centered, appears letter by letter once the mark is gone.
+        Column(
+            Modifier
+                .align(Alignment.Center)
+                .graphicsLayer {
+                    val s = 0.78f + 0.22f * creditAny
+                    scaleX = s
+                    scaleY = s
+                    translationY = -14.dp.toPx() + (1f - creditAny) * 26.dp.toPx()
+                    rotationZ = (1f - creditAny) * -3f
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(horizontalAlignment = Alignment.CenterHorizontally) {
+                "sham & slanZN".forEachIndexed { i, ch ->
+                    val ci = easeOut(seg(p, 0.44f + i * 0.014f, 0.60f + i * 0.014f))
+                    Text(
+                        ch.toString(),
+                        color = accent,
+                        fontSize = 27.sp,
+                        fontWeight = FontWeight.Black,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = ci
+                            translationY = (1f - ci) * 26.dp.toPx()
+                            scaleX = 0.4f + 0.6f * ci
+                            scaleY = 0.4f + 0.6f * ci
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .width(30.dp + 190.dp * creditAny)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Brush.linearGradient(listOf(accent, IntroViolet, accent))),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "PRIVATE NETWORK  ·  PEER TO PEER",
+                color = IntroMuted,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                modifier = Modifier.graphicsLayer {
+                    alpha = sub
+                    translationY = (1f - sub) * 14.dp.toPx()
+                },
+            )
+        }
         }
     }
 }

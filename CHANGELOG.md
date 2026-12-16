@@ -1,5 +1,9 @@
 ## 1.9.1 — Hotfix (in development)
 
+- GVAN intro rebuilt: warp-speed streaks, rotating arcs, staggered GVAN
+  letters, double shockwave with camera shake, light beam, then the mark arcs
+  away and fades out fully before the "sham & slanZN" credit lands centered
+  letter by letter — no more overlapping text on any screen width.
 - Voice chat panel in Settings now shows only a mic voice-chat indicator, and
   the "not ready" text reads "Join a network to use voice chat".
 - Profile: the background section is titled "Add background" and a single
