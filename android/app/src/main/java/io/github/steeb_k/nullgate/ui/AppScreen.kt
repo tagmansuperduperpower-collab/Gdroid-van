@@ -39,6 +39,11 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -80,6 +85,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -99,6 +105,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
@@ -171,11 +178,23 @@ fun AppScreen(
         )
     }
 
+    // On the chat tab the keyboard must not leave the bottom bar in the layout:
+    // Scaffold would pad the content by the bar and the IME would lift it again,
+    // leaving the composer floating with a gap. Hide the bar and let the chat
+    // tab handle the IME/navigation-bar inset itself.
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val showBottomBar = !isTablet && !(tab == 3 && imeVisible)
+
     Scaffold(
         containerColor = NeuralNight,
+        contentWindowInsets = if (tab == 3) {
+            WindowInsets.statusBars.only(WindowInsetsSides.Top)
+        } else {
+            ScaffoldDefaults.contentWindowInsets
+        },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (!isTablet) {
+            if (showBottomBar) {
                 NavigationBar(containerColor = NeuralPanel.copy(alpha = .96f), tonalElevation = 0.dp) {
                     destinations.forEachIndexed { index, destination ->
                         NavigationBarItem(
@@ -249,7 +268,7 @@ fun AppScreen(
                             onAddFriend = { dialog = Dialog.FriendInvite },
                         )
                         2 -> MembersTab(status, onMember = { dialog = Dialog.MemberDetail(it) })
-                        3 -> ChatTab(status)
+                        3 -> ChatTab(status, bottomBarVisible = showBottomBar)
                         else -> SettingsTab(status, onAction = { dialog = it }, onVoiceChat = onVoiceChat)
                             }
                         }

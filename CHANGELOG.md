@@ -1,5 +1,17 @@
 ## 1.9.2 — Big update
 
+- Chat layout: the keyboard no longer leaves a gap above it. The bottom nav bar
+  hides while typing in Chat and the chat screen uses the IME inset directly,
+  so the composer stays flush on the keyboard on every phone/tablet.
+- Replies to your own message show your own profile name instead of "You" in
+  the reply bar and message header.
+- Typing indicator is a pill above the composer with the member's profile
+  picture, name and animated dots.
+- Join code publishing/showing is hardened: errors are readable (never "null"),
+  publishing runs off the main thread, and a Try again button retries when the
+  code relay is unreachable.
+- Release APKs are optimized with R8 minification/resource shrinking and only
+  ship arm64-v8a and armeabi-v7a native libraries (smaller downloads).
 - Join approval is now a 5-digit code instead of the old SAS emoji row: the
   joining device shows the code and the host types it before approving, so the
   approve button only lights up for the right device.

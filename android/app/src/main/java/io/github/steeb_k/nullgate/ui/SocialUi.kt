@@ -11,6 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -30,8 +35,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -101,9 +109,10 @@ private val ChatMuted = Color(0xFFABB8DD)
 // ---------------------------------------------------------------------------
 
 @Composable
-fun ChatTab(status: NetworkStatus?) {
+fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
     val messages by EngineHolder.chatMessages.collectAsState()
     val typingUsers by EngineHolder.typingUsers.collectAsState()
+    val profile by EngineHolder.activeProfile.collectAsState()
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
@@ -150,24 +159,38 @@ fun ChatTab(status: NetworkStatus?) {
     }
 
     val onlineCount = status.members.count { it.online }
+    val selfName = profile.displayName.trim().ifBlank { "You" }
+    // When the bottom bar is hidden (keyboard open, or tablet) the chat tab owns
+    // the bottom inset: max(IME, navigation bar) so the composer sits flush on
+    // the keyboard without a gap and never floats.
     Column(
         Modifier
             .fillMaxSize()
             .padding(horizontal = 12.dp)
-            .imePadding()
-            .navigationBarsPadding(),
+            .then(
+                if (bottomBarVisible) Modifier
+                else Modifier.windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+                )
+            ),
     ) {
-        Column(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 "Chat",
                 color = ChatText,
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )
+            Spacer(Modifier.weight(1f))
             Text(
-                "${status.members.size} members · $onlineCount online · sent over the P2P link",
+                "${status.members.size} members · $onlineCount online",
                 color = ChatMuted,
                 style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -198,8 +221,9 @@ fun ChatTab(status: NetworkStatus?) {
                             item = item,
                             own = item.senderId == status.selfNodeId,
                             member = status.members.firstOrNull { it.nodeId == item.senderId },
+                            ownName = selfName,
                             onReply = {
-                                val who = if (item.senderId == status.selfNodeId) "You"
+                                val who = if (item.senderId == status.selfNodeId) selfName
                                 else item.displayName.ifBlank { "Member" }
                                 val preview = if (item.text.startsWith(CHAT_MEDIA_PREFIX)) "Photo" else item.text
                                 replyTo = who to preview.take(160)
@@ -218,26 +242,36 @@ fun ChatTab(status: NetworkStatus?) {
             enter = fadeIn() + slideInVertically { -it / 3 },
             exit = fadeOut() + slideOutVertically { -it / 3 },
         ) {
+            val typingEntries = typingUsers.entries.take(3)
+            // Prominent pill above the composer: profile picture(s), who is
+            // typing and animated dots, so it is clear who is writing.
             Row(
-                Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 4.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ChatPanel)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Show who is typing with their profile picture, like WhatsApp,
-                // instead of a bare line of names (up to three avatars).
-                typingUsers.entries.take(3).forEach { (id, name) ->
+                typingEntries.forEach { (id, _) ->
                     val member = status.members.firstOrNull { it.nodeId == id }
                     val avatar = remember(member?.profileAvatar) {
                         member?.profileAvatar?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
                     }
                     Box(Modifier.padding(end = 4.dp)) {
-                        ProfileThumb(avatar, 20.dp)
+                        ProfileThumb(avatar, 26.dp)
                     }
                 }
+                val names = typingEntries.joinToString(", ") { it.value.ifBlank { "Someone" } }
                 Text(
-                    typingUsers.values.joinToString(", ") + " typing…",
+                    if (typingEntries.size == 1) "$names is typing" else "$names are typing",
                     color = MaterialTheme.colorScheme.primary,
                     style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                TypingDots()
             }
         }
         AnimatedVisibility(
@@ -369,11 +403,36 @@ fun ChatTab(status: NetworkStatus?) {
     }
 }
 
+@Composable
+private fun TypingDots() {
+    val transition = rememberInfiniteTransition(label = "typing-dots")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing)),
+        label = "typing-phase",
+    )
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 6.dp)) {
+        val active = phase.toInt() % 3
+        repeat(3) { i ->
+            Box(
+                Modifier.padding(horizontal = 1.5.dp).size(6.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (i == active) MaterialTheme.colorScheme.primary
+                        else ChatMuted.copy(alpha = 0.35f)
+                    ),
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatBubble(
     item: EngineHolder.ChatItem,
     own: Boolean,
+    ownName: String = "You",
     member: MemberView? = null,
     onReply: () -> Unit = {},
     onDelete: () -> Unit = {},
@@ -468,7 +527,7 @@ private fun ChatBubble(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            if (own) "You" else item.displayName.ifBlank { "Member" },
+                            if (own) ownName else item.displayName.ifBlank { "Member" },
                             color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,

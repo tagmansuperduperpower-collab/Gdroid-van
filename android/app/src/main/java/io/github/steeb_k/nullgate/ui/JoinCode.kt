@@ -1,5 +1,6 @@
 package io.github.steeb_k.nullgate.ui
 
+import android.util.Log
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -61,6 +62,7 @@ object JoinCode {
             val status = conn.responseCode
             conn.disconnect()
             if (status !in 200..299) error("Code relay refused the invite ($status)")
+            Log.i("JoinCode", "relay accepted invite (${ticket.length} chars)")
         }
     }
 

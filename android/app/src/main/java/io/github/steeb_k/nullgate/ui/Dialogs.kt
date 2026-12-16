@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.util.Base64
+import android.util.Log
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -153,17 +154,33 @@ fun AppDialogs(
 @Composable
 private fun JoinCodeCard(ticket: String?, modifier: Modifier = Modifier) {
     val source = ticket?.trim().orEmpty()
-    if (source.isEmpty()) return
+    // All state/effects are declared unconditionally (never after an early return):
+    // the dialog first renders with no ticket and fills it in a moment later, and
+    // the remember keys follow `source` so the code is published once it arrives.
     var code by remember(source) { mutableStateOf<String?>(null) }
     var error by remember(source) { mutableStateOf<String?>(null) }
+    var attempt by remember(source) { mutableStateOf(0) }
     val clipboard = LocalClipboardManager.current
-    LaunchedEffect(source) {
-        if (!source.startsWith("ng1")) return@LaunchedEffect
+    LaunchedEffect(source, attempt) {
+        code = null
+        error = null
+        if (source.isEmpty()) return@LaunchedEffect
+        if (!source.startsWith("ng1")) {
+            error = "This ticket is not in the expected format."
+            return@LaunchedEffect
+        }
         val fresh = JoinCode.generate()
         JoinCode.publish(fresh, source)
-            .onSuccess { code = fresh }
-            .onFailure { error = "Could not create a join code: ${it.message}" }
+            .onSuccess {
+                Log.i("JoinCode", "published join code")
+                code = fresh
+            }
+            .onFailure {
+                Log.w("JoinCode", "publish failed", it)
+                error = "Could not create a join code (${it.message ?: it.javaClass.simpleName}). Check your internet and tap Try again."
+            }
     }
+    if (source.isEmpty()) return
     Column(
         modifier.fillMaxWidth().padding(vertical = 6.dp),
         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
@@ -200,6 +217,9 @@ private fun JoinCodeCard(ticket: String?, modifier: Modifier = Modifier) {
                 else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
+            if (error != null) {
+                TextButton(onClick = { attempt++ }) { Text("Try again") }
+            }
         }
     }
 }
@@ -300,8 +320,14 @@ private fun JoinDialog(onDismiss: () -> Unit, onScanTicket: ((String?) -> Unit) 
                     if (JoinCode.looksLikeCode(input)) {
                         val code = JoinCode.normalise(input)
                         JoinCode.fetch(code)
-                            .onFailure {
-                                error = "Code $code not found. Ask the host to open the join code again."
+                            .onFailure { e ->
+                                Log.w("JoinCode", "fetch failed", e)
+                                error = when {
+                                    e.message?.startsWith("No network found") == true ->
+                                        "Code $code not found. Ask the host to open the join code again."
+                                    else ->
+                                        "Could not reach the code relay (${e.message ?: e.javaClass.simpleName}). Check your internet and try again."
+                                }
                                 busy = false
                             }
                             .onSuccess { ticket ->
