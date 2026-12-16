@@ -31,13 +31,8 @@ android {
         // scheme is MAJOR*10000 + MINOR*100 + PATCH (0.2.0 -> 200, 0.2.1 -> 201), so it
         // stays monotonic and decodable. A stale versionCode blocks in-place updates.
         // See docs/releasing.md + docs/android-packaging.md.
-        versionCode = 10921
+        versionCode = 10922
         versionName = "1.9.2"
-        ndk {
-            // Only the two supported ABIs ever ship; keep AAR native libs for
-            // other architectures (x86, etc.) out of the splits.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-        }
     }
 
     // Publish two installable APKs: arm64-v8a for modern phones and
