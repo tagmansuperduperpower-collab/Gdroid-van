@@ -1,5 +1,16 @@
 ## 1.9.1 — Hotfix (in development)
 
+- Voice chat panel in Settings now shows only a mic voice-chat indicator, and
+  the "not ready" text reads "Join a network to use voice chat".
+- Profile: the background section is titled "Add background" and a single
+  picker takes either an image or a looping video through the phone's gallery
+  picker (the separate video section is gone).
+- Update info in Settings is now a clickable button that opens the list of
+  changes for this build.
+- New, more dramatic GVAN intro: particle burst, spinning mark, shockwave,
+  sliding logo, shimmering "sham & slanZN" credit, zoom-out; tap to skip.
+- Chat media: the + button next to the input sends a photo from the gallery;
+  photos are compressed, signed, sent inline and shown in the bubble.
 - Reply in chat: swipe any message sideways to quote it, see the quoted
   preview in the input bar, and the sent bubble shows the quoted sender and
   excerpt. The quote is signed with the message.

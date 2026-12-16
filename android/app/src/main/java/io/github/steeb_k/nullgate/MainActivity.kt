@@ -155,7 +155,7 @@ class MainActivity : ComponentActivity() {
         }
         val status = EngineHolder.status.value
         if (status?.online != true) {
-            Toast.makeText(this, "Join a network and go online before starting voice.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Join a network to use voice chat", Toast.LENGTH_SHORT).show()
             return
         }
         if (VoiceChat.hasPermission(this)) {

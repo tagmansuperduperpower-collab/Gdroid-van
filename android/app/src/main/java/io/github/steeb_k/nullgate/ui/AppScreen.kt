@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lan
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.People
@@ -519,10 +520,11 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
         }
         if (status != null) item { SettingButton("Leave network", "Disconnect this device from the current network", Icons.Default.Lan, onClick = { onAction(Dialog.Leave) }) }
         item {
-            Text(
-                "Update info: swipe-to-reply in chat with signed quotes, accent colour presets, custom hue and animated rainbow; voice chat fixed, animated voice indicator with waveform, offline and network-drop handling, chat history cleared when a new network is created. credit made by sham & slanZN",
-                color = NeuralMuted,
-                style = MaterialTheme.typography.bodySmall,
+            SettingButton(
+                "Update info",
+                "What's new in this build",
+                Icons.Default.Info,
+                onClick = { onAction(Dialog.UpdateInfo) },
             )
         }
         item {
@@ -662,8 +664,8 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
 
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // Animated voice logo: a fixed center dot with a breathing ring
-            // around it; the waveform below tracks the microphone level.
+            // Voice-chat indicator only: a mic glyph inside a breathing ring.
+            // The ring pulses around the fixed icon; nothing here is a logo.
             Box(
                 Modifier
                     .size(56.dp)
@@ -683,8 +685,6 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                // Breathing ring around a fixed center dot: the logo stays
-                // anchored at its point, only the ring breathes.
                 Box(
                     Modifier
                         .size(40.dp)
@@ -702,12 +702,11 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
                             )
                         ),
                 )
-                // Center dot: fixed at the center of the logo.
-                Box(
-                    Modifier
-                        .size(12.dp)
-                        .clip(CircleShape)
-                        .background(if (active) Color(0xFF63F5B0) else MaterialTheme.colorScheme.primary),
+                Icon(
+                    Icons.Default.Mic,
+                    contentDescription = "Voice chat indicator",
+                    tint = if (active) Color(0xFF63F5B0) else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
                 )
             }
             Column(Modifier.weight(1f).padding(start = 13.dp)) {
@@ -717,7 +716,7 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
                         starting -> "Starting microphone…"
                         active && muted -> "Live · microphone muted"
                         active -> "Live · microphone on"
-                        onlineMembers == 0 -> "Join a network and wait for a member"
+                        onlineMembers == 0 -> "Join a network to use voice chat"
                         else -> "$onlineMembers member${if (onlineMembers == 1) "" else "s"} ready for voice"
                     },
                     color = NeuralMuted,

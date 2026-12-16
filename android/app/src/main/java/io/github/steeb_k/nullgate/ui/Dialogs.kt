@@ -69,6 +69,7 @@ sealed interface Dialog {
     data object Leave : Dialog
     data object Profile : Dialog
     data object ProfileEdit : Dialog
+    data object UpdateInfo : Dialog
     data class MemberDetail(val member: MemberView) : Dialog
 }
 
@@ -136,6 +137,7 @@ fun AppDialogs(
         ) { run { EngineHolder.leaveNetwork() }; onDismiss() }
         Dialog.Profile -> ProfileDialog(onDismiss, onEdit = { onDismiss(); open(Dialog.ProfileEdit) })
         Dialog.ProfileEdit -> ProfileEditDialog(onDismiss)
+        Dialog.UpdateInfo -> UpdateInfoDialog(onDismiss)
         is Dialog.MemberDetail -> MemberDetailDialog(dialog.member, status, onDismiss, run)
     }
 }
@@ -575,4 +577,35 @@ private fun QrAndText(text: String) {
         Text(text, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
         TextButton(onClick = { clipboard.setText(AnnotatedString(text)) }) { Text("Copy") }
     }
+}
+
+@Composable
+private fun UpdateInfoDialog(onDismiss: () -> Unit) {
+    val changes = listOf(
+        "Voice chat fixed: frames are no longer dropped, audio starts in communication mode, and the session stops cleanly if the device goes offline or the network drops.",
+        "Voice chat indicator redesigned: a fixed mic indicator with a breathing ring and a 5-bar waveform that follows the microphone level.",
+        "Chat: swipe a message sideways to reply with a signed quote; swipe also shows the quoted preview in the input bar and inside the bubble.",
+        "Chat media: send photos from the gallery with the + button; photos appear inline in the chat.",
+        "Chat bubbles show member avatars with Host (green) and Guest (white) labels, plus background notifications for new messages.",
+        "Profile: Add background accepts an image or a looping video, stored on this device only.",
+        "Accent colours: presets, a custom hue slider and an animated rainbow for the whole app.",
+        "New GVAN intro, and creating a new network clears chat history on this device.",
+        "Update info is now a button that opens this list. Credit · made by sham & slanZN",
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Update info") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                changes.forEach { line ->
+                    Text(
+                        "•  $line",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }

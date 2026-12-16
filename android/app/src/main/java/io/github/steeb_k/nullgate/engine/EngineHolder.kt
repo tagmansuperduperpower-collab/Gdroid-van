@@ -48,6 +48,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * [EventListener.onTunTeardownRequired]; this holder relays those to the VPN
  * service, gating actual `VpnService` establishment on the user's consent.
  */
+/** Prefix for an inline chat photo: the rest of the text is a base64 JPEG. */
+const val CHAT_MEDIA_PREFIX = "\u0001GVANIMG\u0001"
+
 object EngineHolder {
     private const val TAG = "EngineHolder"
 
@@ -235,7 +238,8 @@ object EngineHolder {
                     .takeLast(300)
                 // Notify when a remote member writes while the app is in the background.
                 if (!system && !activityResumed && senderId != _status.value?.selfNodeId) {
-                    notifyChat(senderId, displayName, text)
+                    val preview = if (text.startsWith(CHAT_MEDIA_PREFIX)) "Photo" else text
+                    notifyChat(senderId, displayName, preview)
                 }
             }
 

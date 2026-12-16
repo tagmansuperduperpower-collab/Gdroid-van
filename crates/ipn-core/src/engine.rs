@@ -46,7 +46,8 @@ use crate::presence::Locations;
 use crate::presence::{GossipMsg, Presence, PresenceTracker};
 use crate::social::{
     ChatQuote, ChatText, LocalProfile, ProfileCard, SocialBook, SocialFrame, TypingState,
-    MAX_CHAT_QUOTE, MAX_CHAT_TEXT, MAX_PROFILE_AVATAR_BYTES, MAX_PROFILE_BIO, MAX_PROFILE_NAME,
+    CHAT_MEDIA_PREFIX, MAX_CHAT_MEDIA_TEXT, MAX_CHAT_QUOTE, MAX_CHAT_TEXT,
+    MAX_PROFILE_AVATAR_BYTES, MAX_PROFILE_BIO, MAX_PROFILE_NAME,
 };
 use crate::roster::{now_ms, sign, Config, Id, InviteCheck, InviteKind, Nonce, Op, Role, Roster};
 use crate::router::{clamp_tcp_mss, dst_ipv4, is_own_underlay, RouteTable};
@@ -803,9 +804,14 @@ impl Engine {
     ) -> Result<()> {
         let text = text.trim().to_string();
         anyhow::ensure!(!text.is_empty(), "chat message can't be empty");
+        let max_len = if text.starts_with(CHAT_MEDIA_PREFIX) {
+            MAX_CHAT_MEDIA_TEXT
+        } else {
+            MAX_CHAT_TEXT
+        };
         anyhow::ensure!(
-            text.chars().count() <= MAX_CHAT_TEXT,
-            "chat message is limited to 2000 characters"
+            text.chars().count() <= max_len,
+            "chat message is too large"
         );
         // The quote arrives from the UI as "sender\u{1f}text"; bound both
         // halves so a malformed or huge quote can never be signed.

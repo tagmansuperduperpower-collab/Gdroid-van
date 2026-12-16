@@ -22,6 +22,10 @@ use crate::roster::Id;
 
 const SOCIAL_DOMAIN: &str = "gvan-social-v2";
 pub const MAX_CHAT_TEXT: usize = 2000;
+/// Prefix for an inline chat photo: the rest of the text is a base64 JPEG.
+pub const CHAT_MEDIA_PREFIX: &str = "\u{1}GVANIMG\u{1}";
+/// Photos are much larger than text; cap the whole encoded message.
+pub const MAX_CHAT_MEDIA_TEXT: usize = 90_000;
 pub const MAX_CHAT_HISTORY: usize = 100;
 pub const MAX_PROFILE_NAME: usize = 32;
 pub const MAX_PROFILE_BIO: usize = 120;
@@ -317,7 +321,12 @@ impl ChatText {
             || self.display_name.trim().is_empty()
             || self.display_name.chars().count() > MAX_PROFILE_NAME
             || self.text.trim().is_empty()
-            || self.text.chars().count() > MAX_CHAT_TEXT
+            || self.text.chars().count()
+                > if self.text.starts_with(CHAT_MEDIA_PREFIX) {
+                    MAX_CHAT_MEDIA_TEXT
+                } else {
+                    MAX_CHAT_TEXT
+                }
         {
             return false;
         }
@@ -621,6 +630,20 @@ mod tests {
             43,
         );
         assert!(!huge.verify(&net));
+    }
+
+    #[test]
+    fn chat_media_payloads_are_allowed_up_to_the_media_limit() {
+        let net = [3u8; 32];
+        let k = key(9);
+        let photo = format!("{CHAT_MEDIA_PREFIX}{}", "A".repeat(1000));
+        assert!(ChatText::signed(net, &k, "Alice".into(), photo.clone(), None, 42).verify(&net));
+        let too_big = format!(
+            "{CHAT_MEDIA_PREFIX}{}",
+            "A".repeat(MAX_CHAT_MEDIA_TEXT + 1)
+        );
+        assert!(!ChatText::signed(net, &k, "Alice".into(), too_big, None, 42).verify(&net));
+        assert!(!ChatText::signed(net, &k, "Alice".into(), CHAT_MEDIA_PREFIX.into(), None, 42).verify(&net));
     }
 
     #[test]

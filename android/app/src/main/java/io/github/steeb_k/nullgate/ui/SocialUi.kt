@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -73,6 +75,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.steeb_k.nullgate.engine.CHAT_MEDIA_PREFIX
 import io.github.steeb_k.nullgate.engine.EngineHolder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -97,6 +100,20 @@ fun ChatTab(status: NetworkStatus?) {
     val scope = rememberCoroutineScope()
     var draft by remember { mutableStateOf("") }
     var replyTo by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val context = LocalContext.current
+    var mediaError by remember { mutableStateOf<String?>(null) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val encoded = encodeImage(context, uri, maxEdge = 720, maxBytes = 48 * 1024)
+            if (encoded == null) {
+                mediaError = "That photo could not be processed or is too large."
+            } else {
+                mediaError = null
+                EngineHolder.sendChatMessage(CHAT_MEDIA_PREFIX + encoded, replyTo)
+                replyTo = null
+            }
+        }
+    }
 
     if (status == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -170,7 +187,8 @@ fun ChatTab(status: NetworkStatus?) {
                             onReply = {
                                 val who = if (item.senderId == status.selfNodeId) "You"
                                 else item.displayName.ifBlank { "Member" }
-                                replyTo = who to item.text.take(160)
+                                val preview = if (item.text.startsWith(CHAT_MEDIA_PREFIX)) "Photo" else item.text
+                                replyTo = who to preview.take(160)
                             },
                             modifier = Modifier.animateItem(),
                         )
@@ -228,7 +246,28 @@ fun ChatTab(status: NetworkStatus?) {
                 }
             }
         }
+        mediaError?.let {
+            Text(
+                it,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
+            )
+        }
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            val attachSource = remember { MutableInteractionSource() }
+            IconButton(
+                interactionSource = attachSource,
+                onClick = { photoPicker.launch("image/*") },
+                modifier = Modifier
+                    .padding(end = 4.dp, bottom = 4.dp)
+                    .fluidPress(attachSource)
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(ChatPanelBright),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Send photo", tint = MaterialTheme.colorScheme.primary)
+            }
             OutlinedTextField(
                 value = draft,
                 onValueChange = { draft = it.take(2000) },
@@ -409,12 +448,41 @@ private fun ChatBubble(
                         )
                     }
                 }
-                Text(
-                    item.text,
-                    color = ChatText,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+                if (item.text.startsWith(CHAT_MEDIA_PREFIX)) {
+                    val photo = remember(item.key) {
+                        val encoded = item.text.removePrefix(CHAT_MEDIA_PREFIX)
+                        runCatching {
+                            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                        }.getOrNull()
+                    }
+                    if (photo != null) {
+                        Image(
+                            photo,
+                            contentDescription = "Shared photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .fillMaxWidth()
+                                .heightIn(max = 260.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                        )
+                    } else {
+                        Text(
+                            "Photo unavailable",
+                            color = ChatMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                } else {
+                    Text(
+                        item.text,
+                        color = ChatText,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
             }
         }
     }
@@ -499,17 +567,24 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
             }
         }
     }
-    val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    // One picker for the background: the system picker grants access to the
+    // gallery, and either an image (compressed and stored locally) or a video
+    // (content URI that loops full screen) can be chosen.
+    val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            encodeImage(context, uri, maxEdge = 1600, maxBytes = 256 * 1024)?.let { backgroundBase64 = it }
-        }
-    }
-    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+            if (mime.startsWith("video/")) {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                backgroundVideoUri = uri.toString()
+                backgroundBase64 = null
+            } else {
+                encodeImage(context, uri, maxEdge = 1600, maxBytes = 256 * 1024)?.let {
+                    backgroundBase64 = it
+                    backgroundVideoUri = null
+                }
             }
-            backgroundVideoUri = uri.toString()
         }
     }
 
@@ -571,32 +646,22 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.size(8.dp))
-                Text("App background", style = MaterialTheme.typography.labelLarge)
+                Text("Add background", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { backgroundPicker.launch("image/*") }) {
-                        Text(if (backgroundBase64 == null) "Choose background" else "Change background")
+                    val hasBackground = backgroundBase64 != null || backgroundVideoUri != null
+                    TextButton(onClick = { backgroundPicker.launch(arrayOf("image/*", "video/*")) }) {
+                        Text(if (hasBackground) "Change background" else "Add background")
                     }
-                    if (backgroundBase64 != null) {
-                        TextButton(onClick = { backgroundBase64 = null }) { Text("Reset") }
+                    if (hasBackground) {
+                        TextButton(onClick = { backgroundBase64 = null; backgroundVideoUri = null }) { Text("Remove") }
                     }
                 }
                 Text(
-                    "Stored on this device only.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.size(8.dp))
-                Text("Background video (loops)", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { videoPicker.launch(arrayOf("video/*")) }) {
-                        Text(if (backgroundVideoUri == null) "Choose video" else "Change video")
-                    }
-                    if (backgroundVideoUri != null) {
-                        TextButton(onClick = { backgroundVideoUri = null }) { Text("Remove") }
-                    }
-                }
-                Text(
-                    "Stored on this device only. Loops full screen behind the app.",
+                    when {
+                        backgroundVideoUri != null -> "Video background chosen. Loops full screen behind the app; stored on this device only."
+                        backgroundBase64 != null -> "Image background chosen. Stored on this device only."
+                        else -> "Choose an image or a looping video from the gallery. Stored on this device only."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
