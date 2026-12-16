@@ -369,7 +369,7 @@ fun GvanIntro(onFinished: () -> Unit) {
                 },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row {
                 "sham & slanZN".forEachIndexed { i, ch ->
                     val ci = easeOut(seg(p, 0.44f + i * 0.014f, 0.60f + i * 0.014f))
                     Text(
