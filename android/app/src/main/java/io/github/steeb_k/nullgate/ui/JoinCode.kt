@@ -63,6 +63,7 @@ object JoinCode {
             conn.disconnect()
             if (status !in 200..299) error("Code relay refused the invite ($status)")
             Log.i("JoinCode", "relay accepted invite (${ticket.length} chars)")
+            Unit
         }
     }
 
