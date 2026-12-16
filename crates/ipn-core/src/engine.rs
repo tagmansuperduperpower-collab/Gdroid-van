@@ -45,12 +45,14 @@ use crate::node::IrohNode;
 use crate::presence::Locations;
 use crate::presence::{GossipMsg, Presence, PresenceTracker};
 use crate::social::{
-    ChatQuote, ChatText, LocalProfile, ProfileCard, SocialBook, SocialFrame, TypingState,
-    CHAT_MEDIA_PREFIX, MAX_CHAT_MEDIA_TEXT, MAX_CHAT_QUOTE, MAX_CHAT_TEXT,
+    ChatDelete, ChatQuote, ChatText, LocalProfile, ProfileCard, SocialBook, SocialFrame,
+    TypingState, CHAT_MEDIA_PREFIX, MAX_CHAT_MEDIA_TEXT, MAX_CHAT_QUOTE, MAX_CHAT_TEXT,
     MAX_PROFILE_AVATAR_BYTES, MAX_PROFILE_BIO, MAX_PROFILE_NAME,
 };
 use crate::roster::{now_ms, sign, Config, Id, InviteCheck, InviteKind, Nonce, Op, Role, Roster};
-use crate::router::{clamp_tcp_mss, dst_ipv4, is_own_underlay, RouteTable};
+use crate::router::{
+    clamp_tcp_mss, dst_ipv4, is_flood_dst, is_own_underlay, src_in_subnet, RouteTable,
+};
 use crate::tun_device::RealTun;
 
 /// TUN MTU: clamped well under the QUIC datagram limit (~1200–1400B after
@@ -68,6 +70,11 @@ const JOIN_ALPN: &[u8] = b"ipn/join/0";
 /// marker keeps them out of the IP/TUN path while retaining the roster + PSK
 /// admission performed by the mesh handshake.
 const VOICE_MAGIC: &[u8] = b"GVANVOICE1";
+/// Latency probe: same authenticated datagram channel as voice, so the number the
+/// UI shows is the real mesh path (direct or relay) rather than an ICMP guess.
+/// The peer echoes the frame back with [`PONG_MAGIC`] and its own timestamp.
+const PING_MAGIC: &[u8] = b"GVANPING1";
+const PONG_MAGIC: &[u8] = b"GVANPONG1";
 const CONFIG_FILE: &str = "network.cbor";
 
 /// Rebuilt social control envelope. Every control frame on a mesh bi-stream is
@@ -325,6 +332,9 @@ pub struct MemberView {
     pub profile_bio: Option<String>,
     #[serde(default)]
     pub profile_avatar: Option<Vec<u8>>,
+    /// Measured mesh round-trip time in ms (None when unknown/stale).
+    #[serde(default)]
+    pub ping_ms: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -405,6 +415,15 @@ pub enum EngineEvent {
         sender_id: String,
         display_name: String,
         typing: bool,
+    },
+    /// A member deleted a chat message for everyone.
+    ChatDeleted {
+        /// The member who asked for the deletion.
+        deleter_id: String,
+        /// Author of the removed message.
+        target_sender_id: String,
+        /// Signing timestamp of the removed message.
+        target_ts: u64,
     },
 }
 
@@ -504,6 +523,8 @@ struct Inner {
     conns: StdRwLock<HashMap<Id, Connection>>,
     /// Forwarding table (virtual IP → peer), rebuilt from the roster each tick.
     routes: StdRwLock<RouteTable>,
+    /// Last measured round-trip time per peer (ms) and when it was measured.
+    rtt: StdRwLock<HashMap<Id, (u32, u64)>>,
     /// The OS TUN interface, once routing is enabled (requires elevation).
     tun: StdRwLock<Option<Arc<RealTun>>>,
     /// Whether we've already attempted to bring up the TUN (open it once).
@@ -691,6 +712,7 @@ impl Engine {
             events,
             conns: StdRwLock::new(HashMap::new()),
             routes: StdRwLock::new(RouteTable::default()),
+            rtt: StdRwLock::new(HashMap::new()),
             tun: StdRwLock::new(None),
             tun_attempted: AtomicBool::new(false),
             assigned_ip: StdRwLock::new(None),
@@ -893,6 +915,52 @@ impl Engine {
         )
         .await;
         Ok(())
+    }
+
+    /// Delete one chat message for every member of the network. Chat is a shared
+    /// room, so any current member may remove any message. The signed tombstone
+    /// rides the same social channel and is replayed with the history, so a
+    /// member that was offline during the deletion can't resurrect the message.
+    pub async fn broadcast_chat_delete(&self, target_node: Id, target_ts: u64) -> Result<()> {
+        let net_id = {
+            let st = self.inner.state.lock().await;
+            st.config
+                .as_ref()
+                .context("no network")?
+                .secret()
+                .network_id()
+        };
+        let tombstone = ChatDelete::signed(
+            net_id,
+            &self.inner.device_key,
+            target_node,
+            target_ts,
+            now_ms(),
+        );
+        let fresh = self.inner.social.lock().unwrap().accept_delete(&tombstone);
+        mesh_broadcast_control(
+            &self.inner,
+            MeshControl::Social(SocialFrame::Delete(tombstone)),
+        )
+        .await;
+        if fresh {
+            let _ = self.inner.events.send(EngineEvent::ChatDeleted {
+                deleter_id: data_encoding::HEXLOWER.encode(&self.inner.my_id),
+                target_sender_id: data_encoding::HEXLOWER.encode(&target_node),
+                target_ts,
+            });
+        }
+        Ok(())
+    }
+
+    /// Delete a chat message by its author (hex node id) and signing timestamp —
+    /// the pair the UI already has, so no extra message id has to travel.
+    pub async fn delete_chat_message(&self, sender_hex: &str, target_ts: u64) -> Result<()> {
+        let bytes = data_encoding::HEXLOWER_PERMISSIVE
+            .decode(sender_hex.trim().as_bytes())
+            .context("chat sender id is not hex")?;
+        let node: Id = bytes.as_slice().try_into().context("chat sender id must be 32 bytes")?;
+        self.broadcast_chat_delete(node, target_ts).await
     }
 
     /// Switch the maintenance-loop pace. Android drops to [`Pace::Background`] when
@@ -2042,6 +2110,19 @@ impl Engine {
                 } else {
                     social.profile(id).and_then(|p| p.avatar.clone())
                 },
+                ping_ms: if is_self {
+                    None
+                } else {
+                    self.inner
+                        .rtt
+                        .read()
+                        .unwrap()
+                        .get(id)
+                        .filter(|(_, at)| {
+                            now_ms().saturating_sub(*at) < 15_000
+                        })
+                        .map(|(ms, _)| *ms)
+                },
                 node_id: node_hex,
             });
         }
@@ -2413,6 +2494,25 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
 
     // Before the no-network bail-out: the endpoint is bound (and probing) either way.
     log_net_stats(inner, now_coarse);
+
+    // Mesh latency probe: one 8-byte datagram per live connection, echoed by the
+    // peer (see PING_MAGIC). This rides the same path as traffic, so the members
+    // list shows the real direct/relay latency instead of a guess.
+    {
+        let conns: Vec<Connection> = inner.conns.read().unwrap().values().cloned().collect();
+        for conn in conns {
+            let mut frame = Vec::with_capacity(PING_MAGIC.len() + 8);
+            frame.extend_from_slice(PING_MAGIC);
+            frame.extend_from_slice(&now_coarse.to_be_bytes());
+            let _ = conn.send_datagram(Bytes::from(frame));
+        }
+        // Forget stale readings from peers that stopped answering.
+        inner
+            .rtt
+            .write()
+            .unwrap()
+            .retain(|_, (_, at)| now_coarse.saturating_sub(*at) < 30_000);
+    }
 
     let (doc, cfg) = {
         let st = inner.state.lock().await;
@@ -3473,6 +3573,30 @@ async fn register_mesh(inner: &Arc<Inner>, peer: Id, conn: Connection) {
                     });
                     continue;
                 }
+                // Mesh latency probe: echo the sender's timestamp straight back on
+                // the same authenticated connection, and time the reply locally.
+                if let Some(stamp) = pkt.strip_prefix(PING_MAGIC) {
+                    let mut echo = Vec::with_capacity(PONG_MAGIC.len() + stamp.len());
+                    echo.extend_from_slice(PONG_MAGIC);
+                    echo.extend_from_slice(stamp);
+                    let _ = conn.send_datagram(Bytes::from(echo));
+                    continue;
+                }
+                if let Some(stamp) = pkt.strip_prefix(PONG_MAGIC) {
+                    if let Ok(arr) = <[u8; 8]>::try_from(stamp) {
+                        let sent = u64::from_be_bytes(arr);
+                        let now = now_ms();
+                        if now >= sent {
+                            let rtt = u32::try_from(now - sent).unwrap_or(u32::MAX);
+                            inner
+                                .rtt
+                                .write()
+                                .unwrap()
+                                .insert(peer, (rtt, now));
+                        }
+                    }
+                    continue;
+                }
                 let tun = inner.tun.read().unwrap().clone();
                 if let Some(tun) = tun {
                     let mut pkt = pkt.to_vec();
@@ -3699,6 +3823,25 @@ fn spawn_tun_pump(inner: &Arc<Inner>, tun: Arc<RealTun>) {
                     // starves it so iroh retires it. See `router::is_own_underlay`.
                     if is_own_underlay(pkt, &inner2.self_underlay_ports.load()) {
                         inner2.self_loop_drops.fetch_add(1, Ordering::Relaxed);
+                        continue;
+                    }
+                    // LAN discovery flood: a broadcast/multicast packet sent from
+                    // our own virtual address means an app (a LAN game, mDNS,
+                    // Chromecast-style discovery) picked the VPN interface as its
+                    // "LAN". Peers' kernels accept 10.99.0.255 and 255.255.255.255
+                    // as their own broadcast, so flooding it is what makes
+                    // same-room games find each other across the mesh. Unicast
+                    // replies then take the normal forwarding table.
+                    let our_ip = inner2.assigned_ip.read().unwrap().unwrap_or(Ipv4Addr::UNSPECIFIED);
+                    if !our_ip.is_unspecified()
+                        && is_flood_dst(dst, our_ip)
+                        && src_in_subnet(pkt, our_ip)
+                    {
+                        let datagram = Bytes::copy_from_slice(pkt);
+                        let conns = inner2.conns.read().unwrap();
+                        for conn in conns.values() {
+                            let _ = conn.send_datagram(datagram.clone());
+                        }
                         continue;
                     }
                     // Track this outbound flow so the one-way block lets its
@@ -4159,6 +4302,14 @@ async fn apply_social_frame(
                 accept_remote_chat(ti, &net_id, chat, None).await;
             }
         }
+        SocialFrame::Delete(del) => {
+            accept_remote_delete(ti, &net_id, del, Some(peer)).await;
+        }
+        SocialFrame::Deletes(dels) => {
+            for del in dels {
+                accept_remote_delete(ti, &net_id, del, None).await;
+            }
+        }
         SocialFrame::Typing(t) => {
             if t.node_id != peer || !t.verify(&net_id) {
                 return;
@@ -4207,6 +4358,14 @@ async fn social_hello_on_connect(inner: Arc<Inner>, conn: Connection) {
         )
         .await;
     }
+    let deletes = inner.social.lock().unwrap().deletes();
+    if !deletes.is_empty() {
+        let _ = mesh_send_control(
+            &conn,
+            &MeshControl::Social(SocialFrame::Deletes(deletes)),
+        )
+        .await;
+    }
 }
 
 async fn accept_remote_chat(
@@ -4214,8 +4373,7 @@ async fn accept_remote_chat(
     net_id: &Id,
     chat: ChatText,
     expected_peer: Option<Id>,
-) {
-    if chat.node_id == ti.my_id || !chat.verify(net_id) {
+) {    if chat.node_id == ti.my_id || !chat.verify(net_id) {
         return;
     }
     if let Some(peer) = expected_peer {
@@ -4239,6 +4397,40 @@ async fn accept_remote_chat(
             reply_to: chat.reply_to,
             timestamp: chat.ts,
             system: false,
+        });
+    }
+}
+
+/// Apply a signed delete-for-everyone tombstone. The deleter must be a current
+/// member (the connection's peer for live frames, its own signature for replayed
+/// ones); the target may belong to anyone.
+async fn accept_remote_delete(
+    ti: &Arc<Inner>,
+    net_id: &Id,
+    del: ChatDelete,
+    expected_peer: Option<Id>,
+) {
+    if del.node_id == ti.my_id || !del.verify(net_id) {
+        return;
+    }
+    if let Some(peer) = expected_peer {
+        if del.node_id != peer {
+            return;
+        }
+    }
+    let allowed = {
+        let st = ti.state.lock().await;
+        st.roster.member(&del.node_id).is_some()
+    };
+    if !allowed {
+        return;
+    }
+    let removed = ti.social.lock().unwrap().accept_delete(&del);
+    if removed {
+        let _ = ti.events.send(EngineEvent::ChatDeleted {
+            deleter_id: data_encoding::HEXLOWER.encode(&del.node_id),
+            target_sender_id: data_encoding::HEXLOWER.encode(&del.target_node),
+            target_ts: del.target_ts,
         });
     }
 }

@@ -100,6 +100,39 @@ pub fn is_own_underlay(pkt: &[u8], bound_ports: &[u16]) -> bool {
     bound_ports.contains(&src_port)
 }
 
+/// Whether `dst` is a LAN discovery destination that must be flooded to every
+/// mesh member instead of looked up in the forwarding table: the limited
+/// broadcast (255.255.255.255), the virtual subnet's own broadcast (10.99.0.255,
+/// which the receiving TUN interface accepts as *its* subnet broadcast), or a
+/// multicast group (mDNS 224.0.0.251 and friends).
+///
+/// Games that enumerate interfaces (or simply bind the VPN's "LAN" address) send
+/// their LAN discovery here; dropping those packets was why two members could
+/// ping each other but never see each other's game. Unicast replies then follow
+/// the normal route table.
+pub fn is_flood_dst(dst: Ipv4Addr, subnet: Ipv4Addr) -> bool {
+    if dst.is_broadcast() || dst.is_multicast() {
+        return true;
+    }
+    let d = dst.octets();
+    let s = subnet.octets();
+    d[..3] == s[..3] && d[3] == 255
+}
+
+/// Whether this IPv4 packet's source address is inside our virtual subnet (i.e.
+/// the sending app already used the VPN interface, so peers can reply straight
+/// back over the mesh).
+pub fn src_in_subnet(pkt: &[u8], subnet: Ipv4Addr) -> bool {
+    match src_ipv4(pkt) {
+        Some(src) => {
+            let a = src.octets();
+            let s = subnet.octets();
+            a[..3] == s[..3]
+        }
+        None => false,
+    }
+}
+
 /// A connection 5-tuple, used by the conntrack one-way "disable remote access"
 /// block. Ports are 0 for non-TCP/UDP protocols (matched coarsely by address).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]

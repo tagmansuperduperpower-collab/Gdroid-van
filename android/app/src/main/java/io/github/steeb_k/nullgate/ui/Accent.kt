@@ -1,16 +1,15 @@
 package io.github.steeb_k.nullgate.ui
 
 import android.content.Context
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -72,17 +71,18 @@ fun rememberAccentColor(): Color {
     val mode by AccentStore.mode.collectAsState()
     val custom by AccentStore.custom.collectAsState()
     if (mode == AccentStore.RAINBOW) {
-        val transition = rememberInfiniteTransition(label = "rainbow-accent")
-        val hue by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 6000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "rainbow-hue",
-        )
-        return Color.hsv(hue % 360f, 0.62f, 1f)
+        // Deliberately stepped ~10x a second instead of a per-frame animation:
+        // this colour feeds the whole MaterialTheme, so a 60fps tween re-composed
+        // every screen on every vsync and was the main cause of UI stutter. Ten
+        // small steps look just as smooth and cost a sixth of the work.
+        var hue by remember { mutableFloatStateOf(0f) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(100)
+                hue = (hue + 4f) % 360f
+            }
+        }
+        return Color.hsv(hue, 0.62f, 1f)
     }
     return AccentStore.colorFor(mode, custom)
 }

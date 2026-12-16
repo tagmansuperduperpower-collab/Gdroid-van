@@ -415,6 +415,70 @@ impl TypingState {
     }
 }
 
+/// A signed "delete this message for everyone" tombstone. Any current member may
+/// delete any chat message: chat is a shared room, not an inbox. The target is
+/// identified by its author and signing timestamp (unique per author).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ChatDelete {
+    pub network_id: Id,
+    /// The member who asked for the deletion.
+    pub node_id: Id,
+    /// Author of the message being removed.
+    pub target_node: Id,
+    /// Signing timestamp of the message being removed.
+    pub target_ts: u64,
+    pub ts: u64,
+    pub signature: Vec<u8>,
+}
+
+impl ChatDelete {
+    pub fn signed(
+        network_id: Id,
+        key: &SigningKey,
+        target_node: Id,
+        target_ts: u64,
+        ts: u64,
+    ) -> Self {
+        let node_id = key.verifying_key().to_bytes();
+        let sig = key.sign(&text_signing_bytes(&TextSigningView {
+            kind: "chatdel",
+            network_id: &network_id,
+            node_id: &node_id,
+            display_name: "",
+            text: &data_encoding::HEXLOWER.encode(&target_node),
+            reply_to: "",
+            ts,
+        }));
+        Self {
+            network_id,
+            node_id,
+            target_node,
+            target_ts,
+            ts,
+            signature: sig.to_bytes().to_vec(),
+        }
+    }
+
+    pub fn verify(&self, network_id: &Id) -> bool {
+        if &self.network_id != network_id {
+            return false;
+        }
+        verify_sig(
+            &self.node_id,
+            &self.signature,
+            &text_signing_bytes(&TextSigningView {
+                kind: "chatdel",
+                network_id: &self.network_id,
+                node_id: &self.node_id,
+                display_name: "",
+                text: &data_encoding::HEXLOWER.encode(&self.target_node),
+                reply_to: "",
+                ts: self.ts,
+            }),
+        )
+    }
+}
+
 /// Frames exchanged on the dedicated social control stream of a mesh connection.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub enum SocialFrame {
@@ -426,6 +490,11 @@ pub enum SocialFrame {
     Typing(TypingState),
     /// Bounded chat backlog replayed when a mesh connection comes up.
     History(Vec<ChatText>),
+    /// One delete-for-everyone tombstone.
+    Delete(ChatDelete),
+    /// Bounded tombstone backlog replayed with the history, so a member that was
+    /// offline during a deletion doesn't resurrect the message on reconnect.
+    Deletes(Vec<ChatDelete>),
     /// "Please send me your profile" — sent when a mesh connection comes up.
     SyncRequest,
     #[serde(other)]
@@ -447,6 +516,11 @@ pub struct SocialBook {
     profiles: HashMap<Id, KnownProfile>,
     seen_chat: HashSet<(Id, u64, String)>,
     history: VecDeque<ChatText>,
+    /// (author, ts) of messages deleted for everyone, so a late replay can't
+    /// bring them back.
+    deleted: HashSet<(Id, u64)>,
+    /// The tombstones themselves, replayed with the history on reconnect.
+    tombstones: VecDeque<ChatDelete>,
 }
 
 impl SocialBook {
@@ -478,6 +552,9 @@ impl SocialBook {
     /// Returns true when this chat message has not been seen before. Accepted
     /// messages are appended to the bounded history.
     pub fn accept_chat(&mut self, chat: &ChatText) -> bool {
+        if self.deleted.contains(&(chat.node_id, chat.ts)) {
+            return false;
+        }
         if self.seen_chat.len() > 1024 {
             self.seen_chat.clear();
         }
@@ -496,12 +573,35 @@ impl SocialBook {
         self.history.iter().cloned().collect()
     }
 
+    /// Record a delete-for-everyone tombstone. Returns true the first time this
+    /// target is seen (so the UI removes the message); the message itself is
+    /// dropped from the replay history either way.
+    pub fn accept_delete(&mut self, del: &ChatDelete) -> bool {
+        let target = (del.target_node, del.target_ts);
+        self.history
+            .retain(|m| !(m.node_id == del.target_node && m.ts == del.target_ts));
+        if !self.deleted.insert(target) {
+            return false;
+        }
+        if self.tombstones.len() >= MAX_CHAT_HISTORY {
+            self.tombstones.pop_front();
+        }
+        self.tombstones.push_back(del.clone());
+        true
+    }
+
+    pub fn deletes(&self) -> Vec<ChatDelete> {
+        self.tombstones.iter().cloned().collect()
+    }
+
     /// Drop remote-only state when a network is (re)activated. Peer profiles are
     /// re-requested immediately on every new mesh connection.
     pub fn clear_remote(&mut self) {
         self.profiles.clear();
         self.seen_chat.clear();
         self.history.clear();
+        self.deleted.clear();
+        self.tombstones.clear();
     }
 }
 

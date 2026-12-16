@@ -76,6 +76,8 @@ pub struct MemberView {
     pub profile_name: Option<String>,
     pub profile_bio: Option<String>,
     pub profile_avatar: Option<Vec<u8>>,
+    /// Measured mesh round-trip time in ms (None when unknown).
+    pub ping_ms: Option<u32>,
 }
 
 impl From<ipn_core::MemberView> for MemberView {
@@ -100,6 +102,7 @@ impl From<ipn_core::MemberView> for MemberView {
             profile_name: m.profile_name,
             profile_bio: m.profile_bio,
             profile_avatar: m.profile_avatar,
+            ping_ms: m.ping_ms,
         }
     }
 }
@@ -290,6 +293,8 @@ pub trait EventListener: Send + Sync + 'static {
     );
     /// An ephemeral typing indicator from a current network member.
     fn on_chat_typing(&self, sender_id: String, display_name: String, typing: bool);
+    /// A member deleted a chat message for everyone.
+    fn on_chat_deleted(&self, deleter_id: String, target_sender_id: String, target_timestamp: u64);
 }
 
 // ---------------------------------------------------------------------------
@@ -368,6 +373,14 @@ impl MobileEngine {
         Ok(self
             .rt
             .block_on(async { self.inner.engine.broadcast_chat_typing(typing).await })?)
+    }
+
+    /// Delete one chat message for every member (shared room: any member may
+    /// remove any message). `sender_id` is the author's hex node id.
+    pub fn delete_chat_message(&self, sender_id: String, timestamp: u64) -> Result<()> {
+        Ok(self
+            .rt
+            .block_on(async { self.inner.engine.delete_chat_message(&sender_id, timestamp).await })?)
     }
 
     pub fn status(&self) -> Result<NetworkStatus> {
@@ -731,6 +744,13 @@ async fn event_bridge(inner: Arc<Inner>, mut rx: broadcast::Receiver<EngineEvent
             }) => inner
                 .listener
                 .on_chat_typing(sender_id, display_name, typing),
+            Ok(EngineEvent::ChatDeleted {
+                deleter_id,
+                target_sender_id,
+                target_ts,
+            }) => inner
+                .listener
+                .on_chat_deleted(deleter_id, target_sender_id, target_ts),
             // We fell behind the broadcast buffer: collapse the gap into a single
             // refresh, since the UI re-queries full state on `on_changed`.
             Err(broadcast::error::RecvError::Lagged(_)) => inner.listener.on_changed(),

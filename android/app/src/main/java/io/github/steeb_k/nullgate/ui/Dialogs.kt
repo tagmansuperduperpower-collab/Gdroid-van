@@ -41,7 +41,10 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.google.zxing.BarcodeFormat
 import com.journeyapps.barcodescanner.BarcodeEncoder
 import io.github.steeb_k.nullgate.engine.EngineHolder
@@ -142,9 +145,67 @@ fun AppDialogs(
     }
 }
 
+/**
+ * The five-character join code for [ticket]. It is published to the code relay as
+ * soon as the dialog opens, so the other device only has to type five characters
+ * instead of a long ticket. The QR stays below as the offline alternative.
+ */
 @Composable
-private fun CreateNetworkDialog(onDismiss: () -> Unit) {
-    var name by remember { mutableStateOf("") }
+private fun JoinCodeCard(ticket: String?, modifier: Modifier = Modifier) {
+    val source = ticket?.trim().orEmpty()
+    if (source.isEmpty()) return
+    var code by remember(source) { mutableStateOf<String?>(null) }
+    var error by remember(source) { mutableStateOf<String?>(null) }
+    val clipboard = LocalClipboardManager.current
+    LaunchedEffect(source) {
+        if (!source.startsWith("ng1")) return@LaunchedEffect
+        val fresh = JoinCode.generate()
+        JoinCode.publish(fresh, source)
+            .onSuccess { code = fresh }
+            .onFailure { error = "Could not create a join code: ${it.message}" }
+    }
+    Column(
+        modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "JOIN CODE",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            letterSpacing = 2.sp,
+        )
+        Text(
+            code ?: "•••••",
+            modifier = Modifier.padding(vertical = 2.dp),
+            fontSize = 34.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 8.sp,
+            fontFamily = FontFamily.Monospace,
+            textAlign = TextAlign.Center,
+        )
+        if (code != null) {
+            Text(
+                "Type this code on the other device. Scanning the QR below works too.",
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+            )
+            TextButton(onClick = { clipboard.setText(AnnotatedString(code.orEmpty())) }) {
+                Text("Copy code")
+            }
+        } else {
+            Text(
+                error ?: "Creating code…",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (error != null) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CreateNetworkDialog(onDismiss: () -> Unit) {    var name by remember { mutableStateOf("") }
     var ticket by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -163,7 +224,8 @@ private fun CreateNetworkDialog(onDismiss: () -> Unit) {
                 )
             } else {
                 Column {
-                    Text("Network ready. Share this friend invite to let a device join:")
+                    Text("Network ready. The other device can join with this code:")
+                    JoinCodeCard(ticket)
                     Spacer(Modifier.size(8.dp))
                     QrAndText(InviteLink.build(ticket!!, name, EngineHolder.activeProfile.value.displayName))
                 }
@@ -193,36 +255,77 @@ private fun CreateNetworkDialog(onDismiss: () -> Unit) {
 
 @Composable
 private fun JoinDialog(onDismiss: () -> Unit, onScanTicket: ((String?) -> Unit) -> Unit, prefill: String?) {
-    var ticket by remember(prefill) { mutableStateOf(prefill.orEmpty()) }
+    var input by remember(prefill) { mutableStateOf(prefill.orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Join with LAN Host") },
+        title = { Text("Join a network") },
         text = {
             Column {
                 OutlinedTextField(
-                    value = ticket,
-                    onValueChange = { ticket = it; error = null },
-                    label = { Text("LAN Host invite or link") },
+                    value = input,
+                    onValueChange = { input = it; error = null },
+                    label = { Text("5-character code") },
+                    placeholder = { Text("e.g. K7QM2") },
+                    singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.size(8.dp))
-                TextButton(onClick = { onScanTicket { it?.let { s -> ticket = s; error = null } } }) {
+                Text(
+                    "The code works from anywhere — same Wi-Fi or mobile data. A QR or invite link is still accepted below.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.size(4.dp))
+                TextButton(onClick = { onScanTicket { it?.let { s -> input = s; error = null } } }) {
                     Text("Scan invite QR")
                 }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (busy) Text("Looking up the code…", style = MaterialTheme.typography.bodySmall)
+                error?.let {
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(enabled = ticket.isNotBlank(), onClick = {
-                val invite = InviteLink.parse(ticket)
-                if (invite == null) {
-                    error = "Invalid LAN Host invite. Scan a GVAN QR or paste an ng1 ticket."
-                } else {
-                    scope.launch { runCatching { EngineHolder.joinNetwork(invite.ticket) } }
-                    onDismiss()
+            TextButton(enabled = input.isNotBlank() && !busy, onClick = {
+                error = null
+                busy = true
+                scope.launch {
+                    if (JoinCode.looksLikeCode(input)) {
+                        val code = JoinCode.normalise(input)
+                        JoinCode.fetch(code)
+                            .onFailure {
+                                error = "Code $code not found. Ask the host to open the join code again."
+                                busy = false
+                            }
+                            .onSuccess { ticket ->
+                                runCatching { EngineHolder.joinNetwork(ticket) }
+                                    .onSuccess { onDismiss() }
+                                    .onFailure {
+                                        error = it.message ?: "Could not join with that code"
+                                        busy = false
+                                    }
+                            }
+                    } else {
+                        val invite = InviteLink.parse(input)
+                        if (invite == null) {
+                            error = "Enter the 5-character code, or scan the host's QR."
+                            busy = false
+                        } else {
+                            runCatching { EngineHolder.joinNetwork(invite.ticket) }
+                                .onSuccess { onDismiss() }
+                                .onFailure {
+                                    error = it.message ?: "Could not join with that invite"
+                                    busy = false
+                                }
+                        }
+                    }
                 }
             }) { Text("Join") }
         },
@@ -246,8 +349,9 @@ private fun FriendInviteDialog(status: NetworkStatus?, onDismiss: () -> Unit) {
         title = { Text("Add friend") },
         text = {
             Column {
-                Text("Share this LAN Host invite with a friend. They can scan it or open the link directly. The normal authenticated join and SAS approval still protect your VPN network.", style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.size(10.dp))
+                Text("Share the join code with a friend: they type it on their device and join from anywhere. The authenticated handshake and your approval still protect the network.", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.size(6.dp))
+                JoinCodeCard(invite?.let { InviteLink.parse(it)?.ticket })
                 invite?.let { QrAndText(it) } ?: Text(error ?: "Preparing secure invite…")
             }
         },
@@ -277,7 +381,10 @@ private fun PeerTicketDialog(status: NetworkStatus?, onDismiss: () -> Unit) {
         text = {
             Column {
                 val t = ticket
-                if (t == null) Text("Loading…") else QrAndText(t)
+                if (t == null) Text("Loading…") else {
+                    JoinCodeCard(t)
+                    QrAndText(t)
+                }
                 // The single-use switch is an originator control (matches the desktop
                 // admin section); Controllers can still view/share the ticket itself.
                 if (status?.isOriginator == true) {

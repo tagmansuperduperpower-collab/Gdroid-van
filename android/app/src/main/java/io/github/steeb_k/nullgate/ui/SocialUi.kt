@@ -15,8 +15,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +30,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,6 +41,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -44,6 +49,8 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -64,6 +71,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -142,7 +150,13 @@ fun ChatTab(status: NetworkStatus?) {
     }
 
     val onlineCount = status.members.count { it.online }
-    Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp)
+            .imePadding()
+            .navigationBarsPadding(),
+    ) {
         Column(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
             Text(
                 "Chat",
@@ -190,6 +204,9 @@ fun ChatTab(status: NetworkStatus?) {
                                 val preview = if (item.text.startsWith(CHAT_MEDIA_PREFIX)) "Photo" else item.text
                                 replyTo = who to preview.take(160)
                             },
+                            onDelete = {
+                                EngineHolder.deleteChatMessage(item.senderId, item.timestamp)
+                            },
                             modifier = Modifier.animateItem(),
                         )
                     }
@@ -201,12 +218,27 @@ fun ChatTab(status: NetworkStatus?) {
             enter = fadeIn() + slideInVertically { -it / 3 },
             exit = fadeOut() + slideOutVertically { -it / 3 },
         ) {
-            Text(
-                typingUsers.values.joinToString(", ") + " typing…",
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(start = 12.dp, bottom = 4.dp),
-            )
+            Row(
+                Modifier.fillMaxWidth().padding(start = 6.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                // Show who is typing with their profile picture, like WhatsApp,
+                // instead of a bare line of names (up to three avatars).
+                typingUsers.entries.take(3).forEach { (id, name) ->
+                    val member = status.members.firstOrNull { it.nodeId == id }
+                    val avatar = remember(member?.profileAvatar) {
+                        member?.profileAvatar?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
+                    }
+                    Box(Modifier.padding(end = 4.dp)) {
+                        ProfileThumb(avatar, 20.dp)
+                    }
+                }
+                Text(
+                    typingUsers.values.joinToString(", ") + " typing…",
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
         AnimatedVisibility(
             visible = replyTo != null,
@@ -254,28 +286,56 @@ fun ChatTab(status: NetworkStatus?) {
                 modifier = Modifier.padding(start = 8.dp, bottom = 4.dp),
             )
         }
-        Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        ) {
             val attachSource = remember { MutableInteractionSource() }
             IconButton(
                 interactionSource = attachSource,
                 onClick = { photoPicker.launch("image/*") },
                 modifier = Modifier
-                    .padding(end = 4.dp, bottom = 4.dp)
+                    .padding(end = 4.dp, bottom = 1.dp)
                     .fluidPress(attachSource)
-                    .size(46.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
                     .background(ChatPanelBright),
             ) {
-                Icon(Icons.Default.Add, contentDescription = "Send photo", tint = MaterialTheme.colorScheme.primary)
+                Icon(
+                    Icons.Default.Add,
+                    contentDescription = "Send photo",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
             }
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { draft = it.take(2000) },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Write a message…") },
-                maxLines = 4,
-                shape = RoundedCornerShape(24.dp),
-            )
+            // Compact, WhatsApp-style composer: one rounded pill that starts at
+            // a single line and grows to five, so the chat keeps the screen.
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 40.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(ChatPanel)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (draft.isEmpty()) {
+                    Text(
+                        "Message",
+                        color = ChatMuted.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+                BasicTextField(
+                    value = draft,
+                    onValueChange = { draft = it.take(2000) },
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = ChatText),
+                    maxLines = 5,
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            val canSend = draft.trim().isNotEmpty()
             val sendSource = remember { MutableInteractionSource() }
             IconButton(
                 interactionSource = sendSource,
@@ -290,26 +350,33 @@ fun ChatTab(status: NetworkStatus?) {
                         }
                     }
                 },
-                enabled = draft.trim().isNotEmpty(),
+                enabled = canSend,
                 modifier = Modifier
-                    .padding(start = 6.dp, bottom = 4.dp)
+                    .padding(start = 6.dp, bottom = 1.dp)
                     .fluidPress(sendSource)
-                    .size(52.dp)
+                    .size(40.dp)
                     .clip(CircleShape)
-                    .background(if (draft.trim().isNotEmpty()) MaterialTheme.colorScheme.primary else ChatPanelBright),
+                    .background(if (canSend) MaterialTheme.colorScheme.primary else ChatPanelBright),
             ) {
-                Icon(Icons.Default.Send, contentDescription = "Send message", tint = ChatBg)
+                Icon(
+                    Icons.Default.Send,
+                    contentDescription = "Send message",
+                    tint = ChatBg,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatBubble(
     item: EngineHolder.ChatItem,
     own: Boolean,
     member: MemberView? = null,
     onReply: () -> Unit = {},
+    onDelete: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (item.system) {
@@ -362,6 +429,9 @@ private fun ChatBubble(
             modifier = Modifier.align(if (own) Alignment.CenterStart else Alignment.CenterEnd),
         )
     }
+    // Long-press opens the per-message menu: copy, reply, delete-for-everyone.
+    var showMenu by remember(item.key) { mutableStateOf(false) }
+    val context = LocalContext.current
     Row(
         Modifier.fillMaxWidth().offset { IntOffset(dragX.roundToInt(), 0) },
         horizontalArrangement = if (own) Arrangement.End else Arrangement.Start,
@@ -375,8 +445,11 @@ private fun ChatBubble(
                 bottomEnd = if (own) 4.dp else 18.dp,
             ),
             tonalElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth(.86f),
+            modifier = Modifier
+                .fillMaxWidth(.86f)
+                .combinedClickable(onClick = {}, onLongClick = { showMenu = true }),
         ) {
+            Box {
             Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(
@@ -483,6 +556,36 @@ private fun ChatBubble(
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
+            }
+            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                if (!item.text.startsWith(CHAT_MEDIA_PREFIX)) {
+                    DropdownMenuItem(
+                        text = { Text("Copy") },
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                                as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(
+                                android.content.ClipData.newPlainText("Chat message", item.text),
+                            )
+                            showMenu = false
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("Reply") },
+                    onClick = {
+                        showMenu = false
+                        onReply()
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text("Delete for everyone") },
+                    onClick = {
+                        showMenu = false
+                        onDelete()
+                    },
+                )
+            }
             }
         }
     }

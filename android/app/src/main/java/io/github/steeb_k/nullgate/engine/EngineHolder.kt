@@ -247,6 +247,17 @@ object EngineHolder {
                 _typingUsers.value = if (typing) _typingUsers.value + (senderId to displayName)
                 else _typingUsers.value - senderId
             }
+
+            override fun onChatDeleted(
+                deleterId: String,
+                targetSenderId: String,
+                targetTimestamp: ULong,
+            ) {
+                val ts = targetTimestamp.toLong()
+                _chatMessages.value = _chatMessages.value.filterNot {
+                    it.senderId == targetSenderId && it.timestamp == ts
+                }
+            }
         }
         try {
             // The .so load + JNI registration is kicked off on a worker from
@@ -587,6 +598,20 @@ object EngineHolder {
         scope.launch {
             runCatching { requireEngine().setChatTyping(typing) }
                 .onFailure { Log.w(TAG, "typing indicator failed", it) }
+        }
+    }
+
+    /** Delete a chat message for every member of the network. */
+    fun deleteChatMessage(senderId: String, timestamp: Long) {
+        // Optimistic removal: the engine broadcasts a signed tombstone and every
+        // device (this one included) drops the message. This UI-side removal is
+        // what makes the tap feel instant.
+        _chatMessages.value = _chatMessages.value.filterNot {
+            it.senderId == senderId && it.timestamp == timestamp
+        }
+        scope.launch {
+            runCatching { requireEngine().deleteChatMessage(senderId, timestamp.toULong()) }
+                .onFailure { emit("Delete failed: ${it.message}") }
         }
     }
 

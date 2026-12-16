@@ -1,5 +1,21 @@
 ## 1.9.2 — Big update
 
+- Join with a 5-character code: the host opens "Add friend" (or creates a
+  network) and sees a short code like `K7QM2`; the other device types it and
+  joins from anywhere — same Wi-Fi or mobile data. QR and invite links still
+  work.
+- Chat messages can be long-pressed to Copy, Reply or Delete for everyone: the
+  deletion is signed and every device removes the message, including members
+  that reconnect later.
+- The chat input bar is now a compact WhatsApp-style pill that grows with the
+  text and sits above the keyboard, so the conversation keeps the screen.
+- Typing indicator shows the sender's profile picture next to the name.
+- Members list shows live ping in ms (green under 80 ms, amber under 180 ms).
+- LAN games: broadcast and multicast discovery packets sent through the VPN
+  interface are now flooded to every member, so games that pick the VPN as
+  their "LAN" can find each other.
+- Rainbow accent animates in ten steps a second instead of every frame; this
+  stops the whole theme re-composing at 60fps and removes the UI stutter.
 - GVAN intro rebuilt: warp-speed streaks, rotating arcs, staggered GVAN
   letters, double shockwave with camera shake, light beam, then the mark arcs
   away and fades out fully before the "sham & slanZN" credit lands centered
