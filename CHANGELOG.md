@@ -1,5 +1,8 @@
 ## 1.9.2 — Big update
 
+- Join approval is now a 5-digit code instead of the old SAS emoji row: the
+  joining device shows the code and the host types it before approving, so the
+  approve button only lights up for the right device.
 - Join with a 5-character code: the host opens "Add friend" (or creates a
   network) and sees a short code like `K7QM2`; the other device types it and
   joins from anywhere — same Wi-Fi or mobile data. QR and invite links still

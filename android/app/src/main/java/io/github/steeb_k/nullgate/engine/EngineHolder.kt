@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.steeb_k.nullgate.RustlsSetup
+import io.github.steeb_k.nullgate.ui.ApprovalCode
 import uniffi.ipn_mobile.AuditEntry
 import uniffi.ipn_mobile.EventListener
 import uniffi.ipn_mobile.MemberView
@@ -68,9 +69,10 @@ object EngineHolder {
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
-    /** SAS emojis to display while *we* are joining a network (compare on approver). */
-    private val _joinSas = MutableStateFlow<List<String>?>(null)
-    val joinSas: StateFlow<List<String>?> = _joinSas.asStateFlow()
+    /** Five-digit approval code to show while *we* are joining a network; the
+     * host has to type it before approving. */
+    private val _joinCode = MutableStateFlow<String?>(null)
+    val joinCode: StateFlow<String?> = _joinCode.asStateFlow()
 
     /** Incoming join requests awaiting our approval (keyed by node id). */
     private val _pendingJoins = MutableStateFlow<List<PendingJoin>>(emptyList())
@@ -131,7 +133,7 @@ object EngineHolder {
     @Volatile
     private var pendingTun: Pair<String, Int>? = null
 
-    data class PendingJoin(val nodeId: String, val hostname: String, val sas: List<String>)
+    data class PendingJoin(val nodeId: String, val hostname: String, val code: String)
     data class ChatItem(
         val senderId: String,
         val displayName: String,
@@ -196,12 +198,13 @@ object EngineHolder {
         val listener = object : EventListener {
             override fun onChanged() = refreshStatus()
             override fun onJoinSas(sas: List<String>) {
-                _joinSas.value = sas
+                _joinCode.value = runCatching { ApprovalCode.fromSas(sas) }.getOrNull()
             }
 
             override fun onJoinRequest(nodeId: String, hostname: String, sas: List<String>) {
+                val code = runCatching { ApprovalCode.fromSas(sas) }.getOrNull().orEmpty()
                 _pendingJoins.value = (_pendingJoins.value.filterNot { it.nodeId == nodeId } +
-                    PendingJoin(nodeId, hostname, sas))
+                    PendingJoin(nodeId, hostname, code))
             }
 
             override fun onTunSetupRequired(ip: String, mtu: UInt) {
@@ -544,7 +547,7 @@ object EngineHolder {
 
     suspend fun joinNetwork(ticket: String) = io {
         userWantsOnline = true
-        _joinSas.value = null
+        _joinCode.value = null
         requireEngine().joinNetwork(ticket)
         publishSharedProfile(activeProfile.value)
     }
@@ -684,9 +687,9 @@ object EngineHolder {
 
     fun members(): List<MemberView> = _status.value?.members.orEmpty()
 
-    /** Dismiss the "verify these emojis" banner shown while we are joining. */
-    fun clearJoinSas() {
-        _joinSas.value = null
+    /** Hide the approval-code dialog shown while we are joining. */
+    fun clearJoinCode() {
+        _joinCode.value = null
     }
 
     // --- helpers ----------------------------------------------------------
