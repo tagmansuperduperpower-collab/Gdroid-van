@@ -1,5 +1,10 @@
 ## 1.9.2 — Big update
 
+- Latency visibility: the Members list now labels each online peer as **Direct**
+  or **Relay** next to its ping, and the member profile shows the path with a
+  hint for lowering relay latency (nearby custom relay, IPv6 or port
+  forwarding). Voice playback queue trimmed from 120 ms to 80 ms for lower
+  voice delay.
 - Joining is now instant: the 5-character join code or QR ticket is the key, so
   the host no longer has to approve anything (the old SAS/approval step and its
   "waiting for approval" dialog are gone). The Add friend / ticket dialogs are

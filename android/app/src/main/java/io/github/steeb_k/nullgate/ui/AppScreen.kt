@@ -527,6 +527,13 @@ private fun AnimatedPowerToggle(online: Boolean, onToggle: (Boolean) -> Unit) {
                         },
                         style = MaterialTheme.typography.labelSmall,
                     )
+                    m.direct?.let { direct ->
+                        Text(
+                            if (direct) "Direct" else "Relay",
+                            color = if (direct) Color(0xFF63F5B0) else Color(0xFFFFD166),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
                 }
             }
         }

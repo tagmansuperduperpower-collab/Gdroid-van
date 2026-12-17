@@ -609,6 +609,33 @@ private fun MemberDetailDialog(
                 member.publicIp?.let { DetailLine("Public IP", it) }
                 member.location?.let { DetailLine("Location", it) }
                 member.observedAddr?.let { DetailLine("Observed", it) }
+                if (!member.isSelf) {
+                    val ping = member.pingMs?.toInt()
+                    val path = when (member.direct) {
+                        true -> "Direct connection"
+                        false -> "Relayed connection"
+                        null -> "Path not measured yet"
+                    }
+                    DetailLine(
+                        "Latency",
+                        if (ping != null) "$ping ms · $path" else path,
+                    )
+                    if (member.direct == false) {
+                        Text(
+                            "Traffic to this member is going through a relay. For lower ping, add a relay server near both devices in Settings → Relay servers, or enable IPv6 / port forwarding so a direct path can form.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    } else if (member.direct == true) {
+                        Text(
+                            "Traffic is taking a direct path to this member. Route quality depends on the Wi-Fi/mobile network between the two devices.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
+                }
                 if (!member.isSelf && isOriginator) {
                     Spacer(Modifier.size(8.dp))
                     val controller = member.role == "controller"

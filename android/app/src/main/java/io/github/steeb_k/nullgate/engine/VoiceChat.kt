@@ -50,7 +50,7 @@ object VoiceChat {
     const val SAMPLE_RATE = 16_000
     private const val FRAME_SAMPLES = 320
     private const val FRAME_BYTES = FRAME_SAMPLES * 2
-    private const val QUEUE_FRAMES = 6
+    private const val QUEUE_FRAMES = 4
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val audioLock = Mutex()
