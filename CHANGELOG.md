@@ -9,7 +9,8 @@
   picture, name and animated dots.
 - Join code publishing/showing is hardened: errors are readable (never "null"),
   publishing runs off the main thread, and a Try again button retries when the
-  code relay is unreachable.
+  code relay is unreachable. The code is now stable for a given ticket, so
+  reopening "Add friend" does not invalidate a code already shared.
 - Release APKs are optimized with R8 minification/resource shrinking and only
   ship arm64-v8a and armeabi-v7a native libraries (smaller downloads).
 - Join approval is now a 5-digit code instead of the old SAS emoji row: the

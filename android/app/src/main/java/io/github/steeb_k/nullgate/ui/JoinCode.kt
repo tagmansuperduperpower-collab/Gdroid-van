@@ -33,6 +33,25 @@ object JoinCode {
         repeat(LENGTH) { append(ALPHABET.random()) }
     }
 
+    /**
+     * A stable code for [ticket]: the same ticket always shows the same code, so
+     * closing and reopening "Add friend" (or rotating the screen) does not
+     * invalidate the code a friend was already given. It changes only when the
+     * ticket itself changes (e.g. the host rotates the peer invite).
+     */
+    fun forTicket(ticket: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(ticket.trim().toByteArray())
+        return buildString(LENGTH) {
+            var i = 0
+            while (length < LENGTH) {
+                val byte = digest[i % digest.size].toInt() and 0xFF
+                append(ALPHABET[byte % ALPHABET.length])
+                i++
+            }
+        }
+    }
+
     /** True when [raw] looks like a code rather than a ticket or invite link. */
     fun looksLikeCode(raw: String): Boolean {
         val value = normalise(raw)

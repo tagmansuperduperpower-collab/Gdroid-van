@@ -169,7 +169,7 @@ private fun JoinCodeCard(ticket: String?, modifier: Modifier = Modifier) {
             error = "This ticket is not in the expected format."
             return@LaunchedEffect
         }
-        val fresh = JoinCode.generate()
+        val fresh = JoinCode.forTicket(source)
         JoinCode.publish(fresh, source)
             .onSuccess {
                 Log.i("JoinCode", "published join code")

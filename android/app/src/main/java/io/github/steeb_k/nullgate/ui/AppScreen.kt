@@ -151,6 +151,12 @@ fun AppScreen(
     val pendingJoins by EngineHolder.pendingJoins.collectAsState()
     val joinCode by EngineHolder.joinCode.collectAsState()
     val needsConsent by EngineHolder.needsVpnConsent.collectAsState()
+    // Once the join handshake completes there is no code left to show: close the
+    // "waiting for approval" dialog by itself instead of leaving a stale code on
+    // screen. (A joiner has no status until admission succeeds.)
+    LaunchedEffect(status?.selfNodeId) {
+        if (status != null) EngineHolder.clearJoinCode()
+    }
     val profile by EngineHolder.activeProfile.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
