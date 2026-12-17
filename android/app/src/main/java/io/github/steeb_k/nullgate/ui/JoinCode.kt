@@ -18,8 +18,8 @@ import kotlinx.coroutines.withContext
  * `GET .../json?poll=1&since=all` reads the newest one back.
  *
  * What protects the network is unchanged: the ticket is still an authenticated
- * invite, the mesh handshake still checks the PSK, and the host still has to
- * approve the device with the SAS comparison. The code only removes typing.
+ * invite and the mesh handshake still checks the PSK. Holding the code (or the
+ * QR ticket) is enough to join — there is no host approval step any more.
  */
 object JoinCode {
     /** No 0/O/1/I/L: the code gets read aloud and typed on another phone. */
@@ -108,24 +108,5 @@ object JoinCode {
                 ?.takeIf { it.startsWith("ng1") }
                 ?: error("No network found for code $code")
         }
-    }
-}
-
-/**
- * Five-digit approval code, derived from the join handshake's SAS on both sides.
- *
- * The old flow asked the two people to compare a row of emoji/words on both
- * screens, which nobody understood. Now the joining device shows a five-digit
- * code and the host has to type it before approving: the same proof (the two
- * people are talking to each other), in a form that is easy to read out.
- */
-object ApprovalCode {
-    fun fromSas(sas: List<String>): String {
-        require(sas.isNotEmpty()) { "empty SAS" }
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest(sas.joinToString("\u001f").toByteArray())
-        var n = 0L
-        for (i in 0 until 8) n = (n shl 8) or (digest[i].toLong() and 0xFFL)
-        return (n % 100_000L).toString().padStart(5, '0')
     }
 }

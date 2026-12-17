@@ -64,6 +64,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         incomingInvite = intent?.dataString
+        // API 30+: adjustNothing + Compose IME insets (no resize, no double inset).
+        // API < 30: legacy resize mode so the keyboard still pushes the composer up.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
         enableEdgeToEdge()
         enterFullscreen()
 

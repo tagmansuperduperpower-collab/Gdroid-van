@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.steeb_k.nullgate.RustlsSetup
-import io.github.steeb_k.nullgate.ui.ApprovalCode
 import uniffi.ipn_mobile.AuditEntry
 import uniffi.ipn_mobile.EventListener
 import uniffi.ipn_mobile.MemberView
@@ -71,8 +70,6 @@ object EngineHolder {
 
     /** Five-digit approval code to show while *we* are joining a network; the
      * host has to type it before approving. */
-    private val _joinCode = MutableStateFlow<String?>(null)
-    val joinCode: StateFlow<String?> = _joinCode.asStateFlow()
 
     /** Incoming join requests awaiting our approval (keyed by node id). */
     private val _pendingJoins = MutableStateFlow<List<PendingJoin>>(emptyList())
@@ -198,13 +195,18 @@ object EngineHolder {
         val listener = object : EventListener {
             override fun onChanged() = refreshStatus()
             override fun onJoinSas(sas: List<String>) {
-                _joinCode.value = runCatching { ApprovalCode.fromSas(sas) }.getOrNull()
+                // No SAS/approval screen any more: a valid join code or ticket is
+                // the credential and the device is admitted automatically.
             }
 
             override fun onJoinRequest(nodeId: String, hostname: String, sas: List<String>) {
-                val code = runCatching { ApprovalCode.fromSas(sas) }.getOrNull().orEmpty()
-                _pendingJoins.value = (_pendingJoins.value.filterNot { it.nodeId == nodeId } +
-                    PendingJoin(nodeId, hostname, code))
+                // Remove the host approval step. The ticket is authenticated and
+                // only reachable through the join code/QR, so admit immediately.
+                Log.i(TAG, "auto-admitting join from $hostname")
+                scope.launch {
+                    runCatching { approveJoin(nodeId) }
+                        .onFailure { Log.w(TAG, "auto-approve failed", it) }
+                }
             }
 
             override fun onTunSetupRequired(ip: String, mtu: UInt) {
@@ -547,7 +549,6 @@ object EngineHolder {
 
     suspend fun joinNetwork(ticket: String) = io {
         userWantsOnline = true
-        _joinCode.value = null
         requireEngine().joinNetwork(ticket)
         publishSharedProfile(activeProfile.value)
     }
@@ -686,11 +687,6 @@ object EngineHolder {
         io { requireEngine().setRelaySettings(servers, mode) }
 
     fun members(): List<MemberView> = _status.value?.members.orEmpty()
-
-    /** Hide the approval-code dialog shown while we are joining. */
-    fun clearJoinCode() {
-        _joinCode.value = null
-    }
 
     // --- helpers ----------------------------------------------------------
 

@@ -1,5 +1,18 @@
 ## 1.9.2 — Big update
 
+- Joining is now instant: the 5-character join code or QR ticket is the key, so
+  the host no longer has to approve anything (the old SAS/approval step and its
+  "waiting for approval" dialog are gone). The Add friend / ticket dialogs are
+  compact again: QR plus a short copyable link instead of a wall of ticket text.
+- Chat keyboard fix: the chat window is no longer resized by the keyboard and
+  padded for it at the same time, removing the big empty gap above the keyboard.
+- Photo messages: the bubble follows the photo's real aspect ratio (horizontal
+  and vertical), and tapping any photo opens a full-screen viewer with pinch
+  zoom, pan and double-tap zoom/reset.
+- Delete is only offered on your own messages; messages from other members can
+  no longer be deleted from your device.
+- Copy / Reply / Delete menu now animates in with a staggered fluid transition
+  and spring press feedback on every item.
 - Chat layout: the keyboard no longer leaves a gap above it. The bottom nav bar
   hides while typing in Chat and the chat screen uses the IME inset directly,
   so the composer stays flush on the keyboard on every phone/tablet.

@@ -148,15 +148,7 @@ fun AppScreen(
     onInviteConsumed: () -> Unit = {},
 ) {
     val status by EngineHolder.status.collectAsState()
-    val pendingJoins by EngineHolder.pendingJoins.collectAsState()
-    val joinCode by EngineHolder.joinCode.collectAsState()
     val needsConsent by EngineHolder.needsVpnConsent.collectAsState()
-    // Once the join handshake completes there is no code left to show: close the
-    // "waiting for approval" dialog by itself instead of leaving a stale code on
-    // screen. (A joiner has no status until admission succeeds.)
-    LaunchedEffect(status?.selfNodeId) {
-        if (status != null) EngineHolder.clearJoinCode()
-    }
     val profile by EngineHolder.activeProfile.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -267,11 +259,9 @@ fun AppScreen(
                             onToggle = { runAction { EngineHolder.setOnline(it) } },
                         )
                         1 -> NetworkTab(
-                            status, profile, pendingJoins, needsConsent, onEnableRouting,
+                            status, profile, needsConsent, onEnableRouting,
                             onToggle = { runAction { EngineHolder.setOnline(it) } },
                             onMember = { dialog = Dialog.MemberDetail(it) },
-                            onApprove = { runAction { EngineHolder.approveJoin(it.nodeId) } },
-                            onDeny = { runAction { EngineHolder.denyJoin(it.nodeId) } },
                             onCreate = { dialog = Dialog.CreateNetwork },
                             onJoin = { dialog = Dialog.Join() },
                             onAddFriend = { dialog = Dialog.FriendInvite },
@@ -286,7 +276,6 @@ fun AppScreen(
             }
         }
     }
-    joinCode?.let { ApprovalCodeDialog(it) { EngineHolder.clearJoinCode() } }
     AppDialogs(dialog, status, { dialog = null }, onScanTicket, runAction, snackbar, { dialog = it })
 }
 
@@ -442,13 +431,12 @@ private fun ProfileSummary(profile: LocalProfile, onClick: () -> Unit) {
 }
 
 @Composable
-private fun NetworkTab(status: NetworkStatus?, profile: LocalProfile, pending: List<EngineHolder.PendingJoin>, needsConsent: Boolean, onEnableRouting: () -> Unit, onToggle: (Boolean) -> Unit, onMember: (MemberView) -> Unit, onApprove: (EngineHolder.PendingJoin) -> Unit, onDeny: (EngineHolder.PendingJoin) -> Unit, onCreate: () -> Unit, onJoin: () -> Unit, onAddFriend: () -> Unit) {
+private fun NetworkTab(status: NetworkStatus?, profile: LocalProfile, needsConsent: Boolean, onEnableRouting: () -> Unit, onToggle: (Boolean) -> Unit, onMember: (MemberView) -> Unit, onCreate: () -> Unit, onJoin: () -> Unit, onAddFriend: () -> Unit) {
     val speakingPeers by VoiceChat.speakingPeers.collectAsState()
     val localSpeaking by VoiceChat.localSpeaking.collectAsState()
     if (status == null) return NoNetwork(onCreate, onJoin)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item { NetworkHero(status, profile, needsConsent, onEnableRouting, onToggle, onAddFriend) }
-        if (status.selfRole != "peer" && pending.isNotEmpty()) item { pending.forEach { JoinRequestCard(it, { onApprove(it) }, { onDeny(it) }) } }
         item { SectionLabel("Members on this network") }
         items(status.members, key = { it.nodeId }) { MemberCard(it, onMember, speakingPeers.contains(it.nodeId) || (it.isSelf && localSpeaking), Modifier.animateItem()) }
     }
@@ -910,61 +898,4 @@ private fun VoiceWaveform(level: Int, active: Boolean) {
 }
 @Composable private fun EmptyState(text: String) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(text, color = NeuralMuted, modifier = Modifier.padding(30.dp)) } }
 @Composable private fun NoNetwork(onCreate: () -> Unit, onJoin: () -> Unit) { Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) { Text("Your private network", color = NeuralText, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold); Text("Create a P2P network or join with a five-character code.", color = NeuralMuted, modifier = Modifier.padding(vertical = 12.dp)); Button(onClick = onCreate, Modifier.fillMaxWidth()) { Text("Create network") }; Spacer(Modifier.height(10.dp)); OutlinedButton(onClick = onJoin, Modifier.fillMaxWidth()) { Text("Join with a code") } } }
-@Composable private fun JoinRequestCard(pj: EngineHolder.PendingJoin, onApprove: () -> Unit, onDeny: () -> Unit) {
-    // Approving means typing the 5-digit code shown on the joining device, so the
-    // approve button stays disabled until the code matches the handshake's SAS.
-    var typed by remember(pj.nodeId) { mutableStateOf("") }
-    val matches = typed.length == 5 && typed == pj.code
-    GlassCard(Modifier.fillMaxWidth()) {
-        Text("Join request", color = NeuralViolet, style = MaterialTheme.typography.labelSmall)
-        Text(pj.hostname, color = NeuralText, style = MaterialTheme.typography.titleMedium)
-        Text(pj.nodeId.take(16) + "…", color = NeuralMuted, style = MaterialTheme.typography.bodySmall)
-        Text(
-            "Type the 5-digit code shown on that device to approve it.",
-            color = NeuralMuted,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        OutlinedTextField(
-            value = typed,
-            onValueChange = { v -> typed = v.filter(Char::isDigit).take(5) },
-            singleLine = true,
-            label = { Text("Approval code") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 10.dp)) {
-            Button(onClick = onApprove, enabled = matches, modifier = Modifier.weight(1f)) { Text("Approve") }
-            OutlinedButton(onClick = onDeny, modifier = Modifier.weight(1f)) { Text("Deny") }
-        }
-    }
-}
-@Composable private fun ApprovalCodeDialog(code: String, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Approval code") },
-        text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "Show this code to the host of the network. They type it on their device to let this one in.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Text(
-                    code,
-                    fontSize = 40.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 8.sp,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(vertical = 10.dp),
-                )
-                Text(
-                    "Waiting for the host to approve…",
-                    color = MaterialTheme.colorScheme.primary,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Hide") } },
-    )
-}
 private fun decodeAvatar(encoded: String): androidx.compose.ui.graphics.ImageBitmap? = runCatching { android.util.Base64.decode(encoded, android.util.Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }.getOrNull()

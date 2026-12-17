@@ -11,7 +11,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -23,12 +27,16 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -55,6 +63,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Reply
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -79,13 +91,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontWeight
@@ -94,6 +110,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import io.github.steeb_k.nullgate.engine.CHAT_MEDIA_PREFIX
 import io.github.steeb_k.nullgate.engine.EngineHolder
 import kotlinx.coroutines.delay
@@ -122,6 +140,7 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
     var replyTo by remember { mutableStateOf<Pair<String, String>?>(null) }
     val context = LocalContext.current
     var mediaError by remember { mutableStateOf<String?>(null) }
+    var viewerPhoto by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val encoded = encodeImage(context, uri, maxEdge = 720, maxBytes = 48 * 1024)
@@ -171,7 +190,12 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
             .fillMaxSize()
             .padding(horizontal = 12.dp)
             .then(
-                if (bottomBarVisible) Modifier
+                // API 30+ runs with adjustNothing, so the window is not resized
+                // by the keyboard and the IME inset is applied here exactly once
+                // (the composer sits flush on the keyboard, no empty gap).
+                // API < 30 resizes the window itself (adjustResize), so no extra
+                // bottom inset is added there.
+                if (bottomBarVisible || android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) Modifier
                 else Modifier.windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
                 )
@@ -232,8 +256,12 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
                                 replyTo = who to preview.take(160)
                             },
                             onDelete = {
-                                EngineHolder.deleteChatMessage(item.senderId, item.timestamp)
+                                // Only your own messages can be deleted.
+                                if (item.senderId == status.selfNodeId) {
+                                    EngineHolder.deleteChatMessage(item.senderId, item.timestamp)
+                                }
                             },
+                            onMediaClick = { viewerPhoto = it },
                             modifier = Modifier.animateItem(),
                         )
                     }
@@ -407,6 +435,9 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
             }
         }
     }
+    viewerPhoto?.let { photo ->
+        MediaViewerDialog(photo) { viewerPhoto = null }
+    }
 }
 
 @Composable
@@ -442,6 +473,7 @@ private fun ChatBubble(
     member: MemberView? = null,
     onReply: () -> Unit = {},
     onDelete: () -> Unit = {},
+    onMediaClick: (androidx.compose.ui.graphics.ImageBitmap) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     if (item.system) {
@@ -474,11 +506,31 @@ private fun ChatBubble(
     val isHost = member?.profileKind == "host"
     val isMedia = item.text.startsWith(CHAT_MEDIA_PREFIX)
     val time = DateFormat.format("HH:mm", item.timestamp).toString()
+    val photo = remember(item.key, isMedia) {
+        if (!isMedia) null else runCatching {
+            val bytes = Base64.decode(item.text.removePrefix(CHAT_MEDIA_PREFIX), Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        }.getOrNull()
+    }
+    val density = LocalDensity.current
+    val photoSize = remember(photo, density) {
+        photo?.let { bmp ->
+            val maxW = with(density) { 220.dp.toPx() }
+            val maxH = with(density) { 280.dp.toPx() }
+            val s = minOf(maxW / bmp.width, maxH / bmp.height)
+            with(density) { (bmp.width * s).toDp() to (bmp.height * s).toDp() }
+        }
+    }
     // Swipe a message sideways to quote it in the reply bar. The bubble follows
     // the finger a little so the gesture feels connected, then springs back.
     var dragX by remember(item.key) { mutableStateOf(0f) }
-    // Long-press opens the per-message menu: copy, reply, delete-for-everyone.
+    // Long-press opens the per-message menu: copy, reply and (own only) delete.
     var showMenu by remember(item.key) { mutableStateOf(false) }
+    val menuScale by animateFloatAsState(
+        targetValue = if (showMenu) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = .62f, stiffness = 620f),
+        label = "bubble-menu-scale",
+    )
     val context = LocalContext.current
     BoxWithConstraints(
         modifier
@@ -509,8 +561,8 @@ private fun ChatBubble(
             Modifier.fillMaxWidth().offset { IntOffset(dragX.roundToInt(), 0) },
             horizontalArrangement = if (own) Arrangement.End else Arrangement.Start,
         ) {
-            // WhatsApp-style bubble: wraps the text instead of stretching across
-            // the chat, with the sender, quote, body and time packed tightly.
+            // WhatsApp-style bubble: wraps its text (or the photo's own aspect
+            // ratio), never stretches to fill the chat.
             Surface(
                 color = bubbleColor,
                 shape = RoundedCornerShape(
@@ -522,11 +574,27 @@ private fun ChatBubble(
                 tonalElevation = 0.dp,
                 modifier = Modifier
                     .widthIn(max = maxBubbleWidth)
-                    .combinedClickable(onClick = {}, onLongClick = { showMenu = true }),
+                    .graphicsLayer { scaleX = menuScale; scaleY = menuScale }
+                    .combinedClickable(
+                        onClick = { if (isMedia && photo != null) onMediaClick(photo) },
+                        onLongClick = { showMenu = true },
+                    ),
             ) {
                 Box {
-                    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(
+                        Modifier.padding(
+                            horizontal = if (isMedia) 4.dp else 10.dp,
+                            vertical = if (isMedia) 4.dp else 6.dp,
+                        ),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(
+                                start = if (isMedia) 4.dp else 0.dp,
+                                end = if (isMedia) 4.dp else 0.dp,
+                                top = if (isMedia) 2.dp else 0.dp,
+                            ),
+                        ) {
                             Text(
                                 if (own) ownName else item.displayName.ifBlank { "Member" },
                                 color = senderColor,
@@ -553,7 +621,12 @@ private fun ChatBubble(
                         if (item.replySender != null && item.replyText != null) {
                             Column(
                                 Modifier
-                                    .padding(top = 3.dp, bottom = 2.dp)
+                                    .padding(
+                                        start = if (isMedia) 4.dp else 0.dp,
+                                        end = if (isMedia) 4.dp else 0.dp,
+                                        top = 3.dp,
+                                        bottom = 2.dp,
+                                    )
                                     .clip(RoundedCornerShape(7.dp))
                                     .background(Color.Black.copy(alpha = 0.24f))
                                     .padding(horizontal = 7.dp, vertical = 4.dp),
@@ -576,34 +649,32 @@ private fun ChatBubble(
                             }
                         }
                         if (isMedia) {
-                            val photo = remember(item.key) {
-                                val encoded = item.text.removePrefix(CHAT_MEDIA_PREFIX)
-                                runCatching {
-                                    val bytes = Base64.decode(encoded, Base64.DEFAULT)
-                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                                }.getOrNull()
-                            }
-                            if (photo != null) {
+                            if (photo != null && photoSize != null) {
+                                val (mediaW, mediaH) = photoSize
+                                // The media bubble follows the photo's real aspect
+                                // ratio (horizontal and vertical) up to 220×280 dp.
                                 Box(
                                     Modifier
-                                        .padding(top = 4.dp)
-                                        .widthIn(max = 230.dp)
-                                        .heightIn(max = 260.dp)
+                                        .padding(top = 2.dp)
+                                        .size(mediaW, mediaH)
                                         .clip(RoundedCornerShape(10.dp)),
                                 ) {
                                     Image(
                                         photo,
-                                        contentDescription = "Shared photo",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier.widthIn(max = 230.dp).heightIn(max = 260.dp),
+                                        contentDescription = "Shared photo. Tap to open full screen.",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
                                     )
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                     Text(
                                         time,
-                                        color = ChatMuted.copy(alpha = 0.78f),
+                                        color = Color.White,
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
-                                        modifier = Modifier.padding(top = 2.dp),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .padding(5.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color.Black.copy(alpha = 0.48f))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp),
                                     )
                                 }
                             } else {
@@ -640,36 +711,166 @@ private fun ChatBubble(
                             }
                         }
                     }
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        if (!isMedia) {
-                            DropdownMenuItem(
-                                text = { Text("Copy") },
-                                onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
-                                        as android.content.ClipboardManager
-                                    clipboard.setPrimaryClip(
-                                        android.content.ClipData.newPlainText("Chat message", item.text),
-                                    )
-                                    showMenu = false
-                                },
-                            )
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                        modifier = Modifier.width(182.dp),
+                    ) {
+                        val enter = remember { Animatable(0f) }
+                        LaunchedEffect(Unit) {
+                            enter.animateTo(1f, tween(280, easing = FastOutSlowInEasing))
                         }
-                        DropdownMenuItem(
-                            text = { Text("Reply") },
-                            onClick = {
+                        var itemIndex = 0
+                        if (!isMedia) {
+                            FluidMenuItem(
+                                icon = Icons.Default.ContentCopy,
+                                label = "Copy",
+                                tint = ChatText,
+                                progress = enter.value,
+                                index = itemIndex++,
+                            ) {
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                                    as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(
+                                    android.content.ClipData.newPlainText("Chat message", item.text),
+                                )
                                 showMenu = false
-                                onReply()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Delete for everyone") },
-                            onClick = {
+                            }
+                        }
+                        FluidMenuItem(
+                            icon = Icons.Default.Reply,
+                            label = "Reply",
+                            tint = MaterialTheme.colorScheme.primary,
+                            progress = enter.value,
+                            index = itemIndex++,
+                        ) {
+                            showMenu = false
+                            onReply()
+                        }
+                        if (own) {
+                            FluidMenuItem(
+                                icon = Icons.Default.Delete,
+                                label = "Delete for everyone",
+                                tint = Color(0xFFFF8A9B),
+                                progress = enter.value,
+                                index = itemIndex++,
+                            ) {
                                 showMenu = false
                                 onDelete()
-                            },
-                        )
+                            }
+                        }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FluidMenuItem(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    progress: Float,
+    index: Int,
+    onClick: () -> Unit,
+) {
+    val alpha = ((progress - index * 0.16f) / 0.60f).coerceIn(0f, 1f)
+    val source = remember { MutableInteractionSource() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .graphicsLayer {
+                this.alpha = alpha
+                translationX = (1f - alpha) * 30f
+                scaleX = 0.92f + 0.08f * alpha
+                scaleY = 0.92f + 0.08f * alpha
+            }
+            .clip(RoundedCornerShape(12.dp))
+            .fluidPress(source, pressedScale = 0.93f)
+            .clickable(source, indication = null, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.size(10.dp))
+        Text(label, color = tint, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun MediaViewerDialog(photo: androidx.compose.ui.graphics.ImageBitmap, onDismiss: () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        var scale by remember(photo) { mutableStateOf(1f) }
+        var offset by remember(photo) { mutableStateOf(Offset.Zero) }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Image(
+                photo,
+                contentDescription = "Shared photo full screen",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(photo) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val next = (scale * zoom).coerceIn(1f, 5f)
+                            scale = next
+                            offset = if (next > 1f) {
+                                val boundX = size.width * (next - 1f) / 2f
+                                val boundY = size.height * (next - 1f) / 2f
+                                Offset(
+                                    (offset.x + pan.x).coerceIn(-boundX, boundX),
+                                    (offset.y + pan.y).coerceIn(-boundY, boundY),
+                                )
+                            } else Offset.Zero
+                        }
+                    }
+                    .pointerInput(photo) {
+                        detectTapGestures(onDoubleTap = {
+                            if (scale > 1f) {
+                                scale = 1f
+                                offset = Offset.Zero
+                            } else {
+                                scale = 2.5f
+                            }
+                        })
+                    }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = offset.x
+                        translationY = offset.y
+                    },
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+            ) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close photo", tint = Color.White)
+                }
+                Text(
+                    if (scale > 1f) "Double-tap to reset · pinch to zoom" else "Pinch or double-tap to zoom",
+                    color = Color.White.copy(alpha = 0.72f),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 26.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                )
             }
         }
     }

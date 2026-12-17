@@ -244,7 +244,7 @@ private fun CreateNetworkDialog(onDismiss: () -> Unit) {    var name by remember
                 )
             } else {
                 Column {
-                    Text("Network ready. The other device can join with this code:")
+                    Text("Network ready. On the other device choose Join a network and enter this code:")
                     JoinCodeCard(ticket)
                     Spacer(Modifier.size(8.dp))
                     QrAndText(InviteLink.build(ticket!!, name, EngineHolder.activeProfile.value.displayName))
@@ -295,7 +295,7 @@ private fun JoinDialog(onDismiss: () -> Unit, onScanTicket: ((String?) -> Unit) 
                 )
                 Spacer(Modifier.size(8.dp))
                 Text(
-                    "The code works from anywhere — same Wi-Fi or mobile data. A QR or invite link is still accepted below.",
+                    "Enter the 5-character code from the host and you join straight away — no host approval needed. The code works from anywhere (same Wi-Fi or mobile data). A QR or invite link is accepted too.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.size(4.dp))
@@ -375,7 +375,7 @@ private fun FriendInviteDialog(status: NetworkStatus?, onDismiss: () -> Unit) {
         title = { Text("Add friend") },
         text = {
             Column {
-                Text("Share the join code with a friend: they type it on their device and join from anywhere. The authenticated handshake and your approval still protect the network.", style = MaterialTheme.typography.bodySmall)
+                Text("Share this code or the QR with a friend. On their device they choose Join a network and enter the code to join straight away.", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.size(6.dp))
                 JoinCodeCard(invite?.let { InviteLink.parse(it)?.ticket })
                 invite?.let { QrAndText(it) } ?: Text(error ?: "Preparing secure invite…")
@@ -702,13 +702,28 @@ private fun QrAndText(text: String) {
             BarcodeEncoder().encodeBitmap(text, BarcodeFormat.QR_CODE, 600, 600)
         }.getOrNull()
     }
-    Column {
+    Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
         bmp?.let {
-            Image(it.asImageBitmap(), contentDescription = "QR code", modifier = Modifier.size(220.dp))
+            Image(
+                it.asImageBitmap(),
+                contentDescription = "QR code",
+                modifier = Modifier
+                    .size(190.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                    .background(androidx.compose.ui.graphics.Color.White)
+                    .padding(8.dp),
+            )
         }
-        Spacer(Modifier.size(8.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-        TextButton(onClick = { clipboard.setText(AnnotatedString(text)) }) { Text("Copy") }
+        Spacer(Modifier.size(6.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+        TextButton(onClick = { clipboard.setText(AnnotatedString(text)) }) { Text("Copy invite link") }
     }
 }
 
