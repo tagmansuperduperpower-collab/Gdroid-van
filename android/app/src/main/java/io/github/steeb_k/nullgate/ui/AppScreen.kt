@@ -189,7 +189,8 @@ fun AppScreen(
     // leaving the composer floating with a gap. Hide the bar and let the chat
     // tab handle the IME/navigation-bar inset itself.
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val showBottomBar = !isTablet && !(tab == 3 && imeVisible)
+    val chatTyping = tab == 3 && imeVisible
+    val showBottomBar = !isTablet && !chatTyping
 
     Scaffold(
         containerColor = NeuralNight,
@@ -216,7 +217,9 @@ fun AppScreen(
     ) { pad ->
         NeuralBackdrop(profile.backgroundBase64, profile.backgroundVideoUri, Modifier.fillMaxSize().padding(pad)) {
             Column(Modifier.fillMaxSize()) {
-                NeuralHeader(profile, status, onProfile = { dialog = Dialog.Profile })
+                // While typing in chat the header folds away so the keyboard
+                // leaves the whole screen to the conversation.
+                if (!chatTyping) NeuralHeader(profile, status, onProfile = { dialog = Dialog.Profile })
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val tablet = maxWidth >= 600.dp
                     Row(Modifier.fillMaxSize()) {

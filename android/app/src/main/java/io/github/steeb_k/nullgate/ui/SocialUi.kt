@@ -28,6 +28,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -91,6 +93,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.steeb_k.nullgate.engine.CHAT_MEDIA_PREFIX
 import io.github.steeb_k.nullgate.engine.EngineHolder
 import kotlinx.coroutines.delay
@@ -175,13 +178,13 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
             ),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 "Chat",
                 color = ChatText,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.weight(1f))
@@ -213,8 +216,8 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     items(messages, key = { it.key }) { item ->
                         ChatBubble(
@@ -246,10 +249,10 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
             // Prominent pill above the composer: profile picture(s), who is
             // typing and animated dots, so it is clear who is writing.
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(ChatPanel)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                Modifier.padding(start = 4.dp, top = 3.dp, bottom = 3.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ChatPanel.copy(alpha = 0.92f))
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 typingEntries.forEach { (id, _) ->
@@ -258,7 +261,7 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
                         member?.profileAvatar?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
                     }
                     Box(Modifier.padding(end = 4.dp)) {
-                        ProfileThumb(avatar, 26.dp)
+                        ProfileThumb(avatar, 22.dp)
                     }
                 }
                 val names = typingEntries.joinToString(", ") { it.value.ifBlank { "Someone" } }
@@ -269,7 +272,7 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.widthIn(max = 190.dp),
                 )
                 TypingDots()
             }
@@ -282,14 +285,14 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
             val replying = replyTo
             if (replying != null) {
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 6.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                    Modifier.fillMaxWidth().padding(bottom = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
                         .background(ChatPanel)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        Modifier.size(width = 3.dp, height = 34.dp)
+                        Modifier.size(width = 3.dp, height = 28.dp)
                             .clip(RoundedCornerShape(2.dp))
                             .background(MaterialTheme.colorScheme.primary),
                     )
@@ -308,7 +311,10 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    TextButton(onClick = { replyTo = null }) { Text("Cancel", color = ChatMuted) }
+                    TextButton(
+                        onClick = { replyTo = null },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) { Text("Cancel", color = ChatMuted, style = MaterialTheme.typography.labelMedium) }
                 }
             }
         }
@@ -443,28 +449,38 @@ private fun ChatBubble(
             item.text,
             color = ChatMuted,
             style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
             textAlign = TextAlign.Center,
         )
         return
     }
-    val palette = listOf(
-        Color(0xFF244B68),
-        Color(0xFF4B376E),
-        Color(0xFF315C51),
-        Color(0xFF70435D),
-        Color(0xFF65522E),
+    val idx = (item.senderId.hashCode() and Int.MAX_VALUE) % 5
+    val bubblePalette = listOf(
+        Color(0xFF1E3A4F),
+        Color(0xFF3A2E56),
+        Color(0xFF214A41),
+        Color(0xFF533247),
+        Color(0xFF4A3D22),
     )
-    val tint = palette[(item.senderId.hashCode() and Int.MAX_VALUE) % palette.size]
-    val avatarBitmap = remember(member?.profileAvatar) {
-        member?.profileAvatar?.let { bytes ->
-            runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
-        }
-    }
+    val namePalette = listOf(
+        Color(0xFF6FE3FF),
+        Color(0xFFC9A2FF),
+        Color(0xFF6EE7A8),
+        Color(0xFFFF9BC8),
+        Color(0xFFFFD166),
+    )
+    val bubbleColor = if (own) Color(0xFF1B5E58) else bubblePalette[idx]
+    val senderColor = if (own) Color(0xFF9CF5E6) else namePalette[idx]
+    val isHost = member?.profileKind == "host"
+    val isMedia = item.text.startsWith(CHAT_MEDIA_PREFIX)
+    val time = DateFormat.format("HH:mm", item.timestamp).toString()
     // Swipe a message sideways to quote it in the reply bar. The bubble follows
     // the finger a little so the gesture feels connected, then springs back.
     var dragX by remember(item.key) { mutableStateOf(0f) }
-    Box(
+    // Long-press opens the per-message menu: copy, reply, delete-for-everyone.
+    var showMenu by remember(item.key) { mutableStateOf(false) }
+    val context = LocalContext.current
+    BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .pointerInput(item.key) {
@@ -479,175 +495,183 @@ private fun ChatBubble(
                 }
             },
     ) {
-    if (kotlin.math.abs(dragX) > 24f) {
-        Text(
-            "Reply",
-            color = MaterialTheme.colorScheme.primary,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.align(if (own) Alignment.CenterStart else Alignment.CenterEnd),
-        )
-    }
-    // Long-press opens the per-message menu: copy, reply, delete-for-everyone.
-    var showMenu by remember(item.key) { mutableStateOf(false) }
-    val context = LocalContext.current
-    Row(
-        Modifier.fillMaxWidth().offset { IntOffset(dragX.roundToInt(), 0) },
-        horizontalArrangement = if (own) Arrangement.End else Arrangement.Start,
-    ) {
-        Surface(
-            color = if (own) Color(0xFF1F6A65) else tint,
-            shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (own) 18.dp else 4.dp,
-                bottomEnd = if (own) 4.dp else 18.dp,
-            ),
-            tonalElevation = 2.dp,
-            modifier = Modifier
-                .fillMaxWidth(.86f)
-                .combinedClickable(onClick = {}, onLongClick = { showMenu = true }),
+        val maxBubbleWidth = maxWidth * 0.80f
+        if (kotlin.math.abs(dragX) > 24f) {
+            Text(
+                "Reply",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(if (own) Alignment.CenterStart else Alignment.CenterEnd),
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().offset { IntOffset(dragX.roundToInt(), 0) },
+            horizontalArrangement = if (own) Arrangement.End else Arrangement.Start,
         ) {
-            Box {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(Brush.linearGradient(listOf(Color(0xFF65E7FF), Color(0xFFB78CFF)))),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (avatarBitmap != null) {
-                            Image(avatarBitmap, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            // WhatsApp-style bubble: wraps the text instead of stretching across
+            // the chat, with the sender, quote, body and time packed tightly.
+            Surface(
+                color = bubbleColor,
+                shape = RoundedCornerShape(
+                    topStart = 14.dp,
+                    topEnd = 14.dp,
+                    bottomStart = if (own) 14.dp else 3.dp,
+                    bottomEnd = if (own) 3.dp else 14.dp,
+                ),
+                tonalElevation = 0.dp,
+                modifier = Modifier
+                    .widthIn(max = maxBubbleWidth)
+                    .combinedClickable(onClick = {}, onLongClick = { showMenu = true }),
+            ) {
+                Box {
+                    Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                if (own) ownName else item.displayName.ifBlank { "Member" },
+                                color = senderColor,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (isHost) {
+                                Text(
+                                    "Host",
+                                    color = Color(0xFF63F5B0),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .padding(start = 5.dp)
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .background(Color.White.copy(alpha = 0.10f))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                        if (item.replySender != null && item.replyText != null) {
+                            Column(
+                                Modifier
+                                    .padding(top = 3.dp, bottom = 2.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(Color.Black.copy(alpha = 0.24f))
+                                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    item.replySender,
+                                    color = Color(0xFF9CF5E6),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    item.replyText,
+                                    color = ChatText.copy(alpha = 0.86f),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (isMedia) {
+                            val photo = remember(item.key) {
+                                val encoded = item.text.removePrefix(CHAT_MEDIA_PREFIX)
+                                runCatching {
+                                    val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+                                }.getOrNull()
+                            }
+                            if (photo != null) {
+                                Box(
+                                    Modifier
+                                        .padding(top = 4.dp)
+                                        .widthIn(max = 230.dp)
+                                        .heightIn(max = 260.dp)
+                                        .clip(RoundedCornerShape(10.dp)),
+                                ) {
+                                    Image(
+                                        photo,
+                                        contentDescription = "Shared photo",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.widthIn(max = 230.dp).heightIn(max = 260.dp),
+                                    )
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    Text(
+                                        time,
+                                        color = ChatMuted.copy(alpha = 0.78f),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                }
+                            } else {
+                                Row(verticalAlignment = Alignment.Bottom) {
+                                    Text(
+                                        "Photo unavailable",
+                                        color = ChatMuted,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Spacer(Modifier.size(width = 8.dp, height = 1.dp))
+                                    Text(
+                                        time,
+                                        color = ChatMuted.copy(alpha = 0.78f),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    item.text,
+                                    color = ChatText,
+                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 19.sp),
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Spacer(Modifier.size(width = 8.dp, height = 1.dp))
+                                Text(
+                                    time,
+                                    color = ChatMuted.copy(alpha = 0.78f),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp),
+                                    modifier = Modifier.padding(bottom = 1.dp),
+                                )
+                            }
                         }
                     }
-                    Row(
-                        Modifier.weight(1f).padding(start = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            if (own) ownName else item.displayName.ifBlank { "Member" },
-                            color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        val isHost = member?.profileKind == "host"
-                        Text(
-                            if (isHost) "Host" else "Guest",
-                            color = if (isHost) Color(0xFF63F5B0) else Color.White,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .padding(start = 6.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color.White.copy(alpha = 0.10f))
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                    }
-                    Text(
-                        DateFormat.format("HH:mm", item.timestamp).toString(),
-                        color = ChatMuted,
-                        style = MaterialTheme.typography.labelSmall,
-                    )
-                }
-                if (item.replySender != null && item.replyText != null) {
-                    Column(
-                        Modifier
-                            .padding(top = 6.dp)
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color.Black.copy(alpha = 0.24f))
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                    ) {
-                        Text(
-                            item.replySender,
-                            color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            item.replyText,
-                            color = ChatText.copy(alpha = 0.85f),
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                if (item.text.startsWith(CHAT_MEDIA_PREFIX)) {
-                    val photo = remember(item.key) {
-                        val encoded = item.text.removePrefix(CHAT_MEDIA_PREFIX)
-                        runCatching {
-                            val bytes = Base64.decode(encoded, Base64.DEFAULT)
-                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-                        }.getOrNull()
-                    }
-                    if (photo != null) {
-                        Image(
-                            photo,
-                            contentDescription = "Shared photo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .padding(top = 6.dp)
-                                .fillMaxWidth()
-                                .heightIn(max = 260.dp)
-                                .clip(RoundedCornerShape(12.dp)),
-                        )
-                    } else {
-                        Text(
-                            "Photo unavailable",
-                            color = ChatMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                } else {
-                    Text(
-                        item.text,
-                        color = ChatText,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-            }
-            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                if (!item.text.startsWith(CHAT_MEDIA_PREFIX)) {
-                    DropdownMenuItem(
-                        text = { Text("Copy") },
-                        onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
-                                as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(
-                                android.content.ClipData.newPlainText("Chat message", item.text),
+                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        if (!isMedia) {
+                            DropdownMenuItem(
+                                text = { Text("Copy") },
+                                onClick = {
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
+                                        as android.content.ClipboardManager
+                                    clipboard.setPrimaryClip(
+                                        android.content.ClipData.newPlainText("Chat message", item.text),
+                                    )
+                                    showMenu = false
+                                },
                             )
-                            showMenu = false
-                        },
-                    )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Reply") },
+                            onClick = {
+                                showMenu = false
+                                onReply()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Delete for everyone") },
+                            onClick = {
+                                showMenu = false
+                                onDelete()
+                            },
+                        )
+                    }
                 }
-                DropdownMenuItem(
-                    text = { Text("Reply") },
-                    onClick = {
-                        showMenu = false
-                        onReply()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text("Delete for everyone") },
-                    onClick = {
-                        showMenu = false
-                        onDelete()
-                    },
-                )
-            }
             }
         }
-    }
     }
 }
 

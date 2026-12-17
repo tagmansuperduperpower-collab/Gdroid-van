@@ -20,6 +20,12 @@
   network) and sees a short code like `K7QM2`; the other device types it and
   joins from anywhere — same Wi-Fi or mobile data. QR and invite links still
   work.
+- Chat messages are now WhatsApp-style: each bubble wraps its text (up to 80%
+  of the screen) instead of stretching into a wide bar, with compact padding,
+  the time inline at the bottom-right, a tighter quote block and no avatar in
+  the bubble. The typing indicator is a small capsule instead of a full-width
+  bar, and the app header folds away while the keyboard is open so the chat has
+  the whole screen.
 - Chat messages can be long-pressed to Copy, Reply or Delete for everyone: the
   deletion is signed and every device removes the message, including members
   that reconnect later.
