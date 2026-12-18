@@ -21,11 +21,11 @@ Muat turun kedua-dua versi daripada halaman [GitHub Releases](https://github.com
 
 Status sekarang (1.9.2):
 
-- **Bot Gdroid van** — masih dalam perancangan
+- **Chat** — dah ada: teks, gambar, reply dan delete
 - **Profile** — dah ada: nama, bio, gambar dan background
 - **Add friends** — dah ada: guna kod 5 aksara atau QR
-- **Chat dan voice P2P** — dah ada
-- **Ping** — label Direct/Relay dah ada, kerja kurangkan ping masih jalan
+- **Voice chat** — dah ada
+- **Lain-lain** — bot Gdroid van dan kerja kurangkan ping
 
 Sham sambung update GVAN dari 1.9.0 sampai 1.9.3. 1.9.3 ialah versi terakhir, lepas tu tak ada update lagi.
 
