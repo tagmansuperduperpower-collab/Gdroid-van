@@ -1,12 +1,12 @@
 # Gdroid van
 
-Gdroid van adalah **fork penuh daripada nullgate** untuk Android. Projek ini dibawa dan dikembangkan oleh **Sham**, selaku owner server Discord community Gvan.
+Gdroid van ialah fork penuh [Nullgate](https://github.com/steeb-k/nullgate) untuk Android. Projek ni dibawa oleh **Sham**, owner server Discord Gvan.
 
 ## Tentang Gdroid van
 
-Gdroid van ialah port Android daripada nullgate, sebuah rangkaian mesh peer-to-peer yang membolehkan peranti berhubung secara terus dengan sambungan terenkripsi. Versi Android menggunakan Kotlin, Jetpack Compose Material Design 3, Rust, UniFFI, dan Android VPN Service.
+Gdroid van ialah versi Android Nullgate, rangkaian mesh peer-to-peer yang bagi peranti boleh berhubung terus dengan sambungan terenkripsi. App ni guna Kotlin, Jetpack Compose Material Design 3, Rust, UniFFI dan Android VPN Service.
 
-> Projek ini masih dalam tahap pembangunan dan mungkin mempunyai bug. Ping, optimasi ping, serta animasi Jetpack Compose Material Design 3 yang dibuat khas untuk Gdroid van juga mungkin mempunyai masalah atau masih buggy.
+> Projek ni masih dibangunkan dan mungkin ada bug, termasuk bahagian ping dan animasi Jetpack Compose Material Design 3 yang dibuat untuk Gdroid van.
 
 ## Gdroid van v1.0.0
 
@@ -17,21 +17,17 @@ Release pertama Gdroid van menyediakan dua APK:
 
 Muat turun kedua-dua versi daripada halaman [GitHub Releases](https://github.com/tagmansuperduperpower-collab/Gdroid-van/releases).
 
-## Roadmap fitur
+## Roadmap
 
-Sham ingin menambah fitur berikut secara berperingkat:
+Status sekarang (1.9.2):
 
-- **chat communication**
-- **Profile**
-- **Add friends**
-- **voice communication**
-- **lainnya**
+- **Chat** — dah ada: teks, gambar, reply dan delete
+- **Profile** — dah ada: nama, bio, gambar dan background
+- **Add friends** — dah ada: guna kod 5 aksara atau QR
+- **Voice chat** — dah ada
+- **Lain-lain** — bot Gdroid van dan kerja kurangkan ping
 
-Roadmap ini boleh berubah mengikut keperluan komuniti dan keadaan pembangunan projek.
-
-Chat ini sengaja hanya menyokong teks: fail, foto, video dan voice message tidak boleh dihantar.
-Apabila ahli baharu masuk, semua ahli yang sedang berada dalam network akan melihat notis
-`(nama) ahli telah masuk`.
+Sham sambung update GVAN dari 1.9.0 sampai 1.9.3. 1.9.3 ialah versi terakhir, lepas tu tak ada update lagi.
 
 ## Cara Sham membina APK
 
@@ -66,10 +62,10 @@ APK release perlu ditandatangani dengan keystore Android yang sama untuk setiap 
 
 ## Nota pembangunan
 
-Gdroid van masih dalam pembangunan aktif. Jika menemui masalah, sila sertakan model telefon, versi Android, jenis APK yang dipasang, logcat, dan langkah untuk menghasilkan semula masalah tersebut.
+Gdroid van masih dibangunkan. Kalau ada masalah, hantar model telefon, versi Android, APK yang dipasang (64-bit atau 32-bit), logcat dan langkah untuk ulang masalah tu.
 
 Akhir sekali, ini dibuat oleh **Sham**. Mohon maaf jika terdapat sebarang masalah dan terima kasih kerana mencuba Gdroid van.
 
 ## Kredit dan lesen
 
-Gdroid van ialah fork daripada nullgate dan mengekalkan asas rangkaian Rust, iroh, Android VPN, dan lesen GPL-3.0-or-later daripada projek asal. Sila lihat [LICENSE](LICENSE) dan dokumentasi dalam folder [`docs/`](docs/) untuk maklumat teknikal lanjut.
+Gdroid van ialah fork Nullgate dan kekalkan asas rangkaian Rust, iroh, Android VPN serta lesen GPL-3.0-or-later daripada projek asal. Detail teknikal ada dalam [LICENSE](LICENSE) dan folder [`docs/`](docs/).
