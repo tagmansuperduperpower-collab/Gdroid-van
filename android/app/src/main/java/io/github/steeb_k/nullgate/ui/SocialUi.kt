@@ -1,10 +1,13 @@
 package io.github.steeb_k.nullgate.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
 import android.text.format.DateFormat
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -54,7 +57,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -83,6 +86,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,6 +116,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import io.github.steeb_k.nullgate.engine.CHAT_MEDIA_PREFIX
 import io.github.steeb_k.nullgate.engine.EngineHolder
 import kotlinx.coroutines.delay
@@ -167,21 +172,41 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
         return
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    // Only follow new messages when the reader is already at the bottom; while
+    // they scroll up to read history the list must not jump under their finger.
+    val atBottom by remember {
+        derivedStateOf {
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()
+            last == null || last.index >= messages.lastIndex - 1
+        }
     }
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty() && atBottom) listState.animateScrollToItem(messages.lastIndex)
+    }
+    // Broadcast the typing state only when it changes: one datagram when typing
+    // starts and one when it stops, instead of one per keystroke.
+    var typingSent by remember { mutableStateOf(false) }
     LaunchedEffect(draft) {
         if (draft.isBlank()) {
-            EngineHolder.setChatTyping(false)
+            if (typingSent) {
+                EngineHolder.setChatTyping(false)
+                typingSent = false
+            }
         } else {
-            EngineHolder.setChatTyping(true)
+            if (!typingSent) {
+                EngineHolder.setChatTyping(true)
+                typingSent = true
+            }
             delay(1400)
             EngineHolder.setChatTyping(false)
+            typingSent = false
         }
     }
 
     val onlineCount = status.members.count { it.online }
     val selfName = profile.displayName.trim().ifBlank { "You" }
+    // One lookup table for the whole list instead of a linear scan per message.
+    val membersById = remember(status.members) { status.members.associateBy { it.nodeId } }
     // When the bottom bar is hidden (keyboard open, or tablet) the chat tab owns
     // the bottom inset: max(IME, navigation bar) so the composer sits flush on
     // the keyboard without a gap and never floats.
@@ -241,13 +266,21 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    items(messages, key = { it.key }) { item ->
+                    itemsIndexed(messages, key = { _, item -> item.key }) { index, item ->
+                        val previous = messages.getOrNull(index - 1)
+                        // WhatsApp-style grouping: consecutive messages from the
+                        // same sender within five minutes share one header, so a
+                        // burst of short messages reads as one block.
+                        val showHeader = previous == null || previous.system ||
+                            previous.senderId != item.senderId ||
+                            item.timestamp - previous.timestamp > 5 * 60_000L
                         ChatBubble(
                             item = item,
                             own = item.senderId == status.selfNodeId,
-                            member = status.members.firstOrNull { it.nodeId == item.senderId },
+                            member = membersById[item.senderId],
+                            showHeader = showHeader,
                             ownName = selfName,
                             onReply = {
                                 val who = if (item.senderId == status.selfNodeId) selfName
@@ -471,6 +504,7 @@ private fun ChatBubble(
     own: Boolean,
     ownName: String = "You",
     member: MemberView? = null,
+    showHeader: Boolean = true,
     onReply: () -> Unit = {},
     onDelete: () -> Unit = {},
     onMediaClick: (androidx.compose.ui.graphics.ImageBitmap) -> Unit = {},
@@ -566,8 +600,8 @@ private fun ChatBubble(
             Surface(
                 color = bubbleColor,
                 shape = RoundedCornerShape(
-                    topStart = 14.dp,
-                    topEnd = 14.dp,
+                    topStart = if (showHeader) 14.dp else 6.dp,
+                    topEnd = if (showHeader) 14.dp else 6.dp,
                     bottomStart = if (own) 14.dp else 3.dp,
                     bottomEnd = if (own) 3.dp else 14.dp,
                 ),
@@ -584,38 +618,40 @@ private fun ChatBubble(
                     Column(
                         Modifier.padding(
                             horizontal = if (isMedia) 4.dp else 10.dp,
-                            vertical = if (isMedia) 4.dp else 6.dp,
+                            vertical = if (isMedia) 4.dp else if (showHeader) 6.dp else 4.dp,
                         ),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(
-                                start = if (isMedia) 4.dp else 0.dp,
-                                end = if (isMedia) 4.dp else 0.dp,
-                                top = if (isMedia) 2.dp else 0.dp,
-                            ),
-                        ) {
-                            Text(
-                                if (own) ownName else item.displayName.ifBlank { "Member" },
-                                color = senderColor,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            if (isHost) {
+                        if (showHeader) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(
+                                    start = if (isMedia) 4.dp else 0.dp,
+                                    end = if (isMedia) 4.dp else 0.dp,
+                                    top = if (isMedia) 2.dp else 0.dp,
+                                ),
+                            ) {
                                 Text(
-                                    "Host",
-                                    color = Color(0xFF63F5B0),
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                    if (own) ownName else item.displayName.ifBlank { "Member" },
+                                    color = senderColor,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .padding(start = 5.dp)
-                                        .clip(RoundedCornerShape(5.dp))
-                                        .background(Color.White.copy(alpha = 0.10f))
-                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
+                                if (isHost) {
+                                    Text(
+                                        "Host",
+                                        color = Color(0xFF63F5B0),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .padding(start = 5.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color.White.copy(alpha = 0.10f))
+                                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                                    )
+                                }
                             }
                         }
                         if (item.replySender != null && item.replyText != null) {
@@ -942,6 +978,8 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
     var backgroundBase64 by remember(current) { mutableStateOf(current.backgroundBase64) }
     var backgroundVideoUri by remember(current) { mutableStateOf(current.backgroundVideoUri) }
     var avatarError by remember { mutableStateOf<String?>(null) }
+    var backgroundError by remember { mutableStateOf<String?>(null) }
+    var backgroundNote by remember { mutableStateOf<String?>(null) }
 
     val avatarPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -959,19 +997,58 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
     // (content URI that loops full screen) can be chosen.
     val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            backgroundError = null
+            backgroundNote = null
             val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
             if (mime.startsWith("video/")) {
-                runCatching {
+                val kept = runCatching {
                     context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
+                }.isSuccess
                 backgroundVideoUri = uri.toString()
                 backgroundBase64 = null
+                if (!kept) {
+                    backgroundNote = "This video could not be remembered across restarts. If the background disappears, pick it again."
+                }
             } else {
-                encodeImage(context, uri, maxEdge = 1600, maxBytes = 256 * 1024)?.let {
-                    backgroundBase64 = it
+                val encoded = runCatching {
+                    encodeImage(context, uri, maxEdge = 1600, maxBytes = 256 * 1024)
+                }.getOrNull()
+                if (encoded == null) {
+                    backgroundError = "That file could not be opened as a photo. Try a JPG or PNG image."
+                } else {
+                    backgroundBase64 = encoded
                     backgroundVideoUri = null
                 }
             }
+        }
+    }
+    // Photos access is optional: the system picker can open the gallery without
+    // it. We still ask once, as requested, and always continue to the picker —
+    // a denied permission must never leave the user stuck.
+    val galleryPermission = if (Build.VERSION.SDK_INT >= 33) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    val backgroundPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (!granted) {
+            backgroundNote = "Photos access was denied. The system picker still works — choose your background from there."
+        }
+        backgroundPicker.launch(arrayOf("image/*", "video/*"))
+    }
+    val openBackgroundPicker = {
+        val granted = ContextCompat.checkSelfPermission(context, galleryPermission) ==
+            PackageManager.PERMISSION_GRANTED ||
+            (Build.VERSION.SDK_INT >= 34 && ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+            ) == PackageManager.PERMISSION_GRANTED)
+        if (granted) {
+            backgroundPicker.launch(arrayOf("image/*", "video/*"))
+        } else {
+            backgroundPermission.launch(galleryPermission)
         }
     }
 
@@ -1036,11 +1113,16 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
                 Text("Add background", style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val hasBackground = backgroundBase64 != null || backgroundVideoUri != null
-                    TextButton(onClick = { backgroundPicker.launch(arrayOf("image/*", "video/*")) }) {
+                    TextButton(onClick = openBackgroundPicker) {
                         Text(if (hasBackground) "Change background" else "Add background")
                     }
                     if (hasBackground) {
-                        TextButton(onClick = { backgroundBase64 = null; backgroundVideoUri = null }) { Text("Remove") }
+                        TextButton(onClick = {
+                            backgroundBase64 = null
+                            backgroundVideoUri = null
+                            backgroundError = null
+                            backgroundNote = null
+                        }) { Text("Remove") }
                     }
                 }
                 Text(
@@ -1052,6 +1134,22 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                backgroundError?.let {
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                backgroundNote?.let {
+                    Text(
+                        it,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
             }
         },
         confirmButton = {

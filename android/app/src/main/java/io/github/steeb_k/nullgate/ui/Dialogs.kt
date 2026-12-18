@@ -757,14 +757,14 @@ private fun QrAndText(text: String) {
 @Composable
 private fun UpdateInfoDialog(onDismiss: () -> Unit) {
     val changes = listOf(
-        "Voice chat fixed: frames are no longer dropped, audio starts in communication mode, and the session stops cleanly if the device goes offline or the network drops.",
-        "Voice chat indicator redesigned: a fixed mic indicator with a breathing ring and a 5-bar waveform that follows the microphone level.",
-        "Chat: swipe a message sideways to reply with a signed quote; swipe also shows the quoted preview in the input bar and inside the bubble.",
-        "Chat media: send photos from the gallery with the + button; photos appear inline in the chat.",
-        "Chat bubbles show member avatars with Host (green) and Guest (white) labels, plus background notifications for new messages.",
-        "Profile: Add background accepts an image or a looping video, stored on this device only.",
-        "Accent colours: presets, a custom hue slider and an animated rainbow for the whole app.",
-        "New GVAN intro, and creating a new network clears chat history on this device.",
+        "Joining is instant: type the 5-character code or scan the QR and you are in — no host approval needed.",
+        "Chat rebuilt WhatsApp-style: bubbles fit the message, a compact typing pill, and the composer sits on the keyboard with no empty gap.",
+        "Photos keep their real aspect ratio; tap one for a full-screen viewer with pinch zoom, pan and double-tap zoom.",
+        "Long-press a message for the animated Copy / Reply / Delete menu. Only your own messages can be deleted.",
+        "Swipe a message sideways to reply with a quote.",
+        "Members list shows each peer's ping with a Direct or Relay label; open a profile for latency tips.",
+        "Voice chat: lower delay (80 ms jitter buffer), a cleaner mic indicator and a safe stop when the network drops.",
+        "Profile background: pick a photo or a looping video from the gallery. Photos access is used only for this and the file stays on this device.",
         "Update info is now a button that opens this list. Credit · made by sham & slanZN",
     )
     AlertDialog(

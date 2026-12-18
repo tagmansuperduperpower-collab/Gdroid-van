@@ -1,5 +1,16 @@
 ## 1.9.2 — Big update
 
+- Gallery access for the profile background: tapping Add background now asks for
+  photos access (READ_MEDIA_IMAGES on Android 13+, storage on older versions),
+  then opens the picker. A denied permission still opens the system picker, and
+  an unreadable file shows a clear error instead of silently doing nothing.
+- Chat polish: consecutive messages from the same sender are grouped under one
+  name and header, the list no longer jumps while you read older messages, and
+  the typing indicator is sent once per typing burst instead of per keystroke.
+- Smoother interface: the animated backdrop is drawn without recomposing the
+  screen on every frame, which removes jank on slower devices.
+- Update info rewritten for 1.9.2 (instant join, chat, photos, latency, voice
+  and background changes).
 - Latency visibility: the Members list now labels each online peer as **Direct**
   or **Relay** next to its ping, and the member profile shows the path with a
   hint for lowering relay latency (nearby custom relay, IPv6 or port

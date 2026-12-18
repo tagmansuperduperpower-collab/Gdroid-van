@@ -283,26 +283,34 @@ fun AppScreen(
 private fun NeuralBackdrop(backgroundBase64: String?, backgroundVideoUri: String? = null, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val transition = rememberInfiniteTransition(label = "neural-gradient")
-    val drift by transition.animateFloat(
+    // Read the animated value in the draw phase only. Reading it in composition
+    // (as `by` did) recomposed this whole backdrop, and with it the app content,
+    // on every animation frame — a steady source of jank on slower phones.
+    val drift = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(9000), RepeatMode.Reverse),
         label = "gradient-drift",
     )
+    val gradientColors = remember {
+        listOf(NeuralNight, Color(0xFF111A3B), Color(0xFF211536), NeuralNight)
+    }
+    val glowColors = remember(accent) { listOf(accent.copy(alpha = .10f), Color.Transparent) }
     Box(
         modifier
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(NeuralNight, Color(0xFF111A3B), Color(0xFF211536), NeuralNight),
-                    start = androidx.compose.ui.geometry.Offset(drift * 900f, 0f),
-                    end = androidx.compose.ui.geometry.Offset(900f - drift * 500f, 1500f),
-                )
-            )
             .drawBehind {
+                val d = drift.value
+                drawRect(
+                    Brush.linearGradient(
+                        colors = gradientColors,
+                        start = androidx.compose.ui.geometry.Offset(d * 900f, 0f),
+                        end = androidx.compose.ui.geometry.Offset(900f - d * 500f, 1500f),
+                    )
+                )
                 drawRect(
                     Brush.radialGradient(
-                        colors = listOf(accent.copy(alpha = .10f), Color.Transparent),
-                        center = androidx.compose.ui.geometry.Offset(size.width * drift, size.height * .18f),
+                        colors = glowColors,
+                        center = androidx.compose.ui.geometry.Offset(size.width * d, size.height * .18f),
                         radius = maxOf(size.width, size.height) * .72f,
                     )
                 )
