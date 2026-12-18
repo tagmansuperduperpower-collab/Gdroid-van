@@ -1,3 +1,34 @@
+## 1.9.3 — FLUX interface (final release)
+
+GVAN 1.9.3 is the final version. It rebuilds the whole interface on a new
+design language called FLUX.
+
+- New FLUX design system replaces the old screens: deep-space aurora backdrop
+  with drifting colour fields, a technical grid and twinkling dust, glass
+  surfaces with lit gradient edges and a floating glass dock.
+- New home command deck: an animated network core orb (counter-rotating light
+  arcs around a breathing plasma centre), live device/latency stats and a
+  two-by-two grid of quick tiles for Network, Members, Chat and Settings.
+- Network and Members screens rebuilt with gradient-ring avatars, presence
+  dots, latency chips and Direct/Relay labels.
+- Chat restyled: gradient glass bubbles with lit edges, a glass composer that
+  lights up while you type, a presence-aware chat header, a new empty state and
+  a gradient send button. All 1.9.2 chat features are kept (grouping, photos
+  with full-screen zoom, swipe-to-reply, long-press menu, typing pill, voice).
+- Settings reorganised into Identity, Voice, Network, Danger zone and About
+  groups with a cleaner row layout and accent-tinted icons.
+- Every tab now slides, fades and scales with shared-axis spring motion; cards
+  rise in a staggered flow and every pressable surface dips with a spring.
+- All dialogs rebuilt on the FLUX glass surface: spring-in scale, drag handle,
+  gradient border and scrollable body.
+- Accent colours now flow through the whole interface: dock, orb, avatars,
+  buttons, chips and glass borders.
+- New FLUX type scale: tighter display headings and roomier body text.
+- The floating dock slides its highlight between tabs; the tablet rail uses the
+  same vocabulary.
+- Profile photo and looping video backgrounds still work behind the aurora
+  layer.
+
 ## 1.9.2 — Big update
 
 - Update info wording cleaned up for the 1.9.2 hotfix release.

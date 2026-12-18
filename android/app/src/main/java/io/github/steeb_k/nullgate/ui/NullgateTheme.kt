@@ -14,27 +14,51 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
-private val NeuralDarkColors = darkColorScheme(
+private val FluxDarkColors = darkColorScheme(
     primary = Color(0xFF72E7FF),
-    onPrimary = Color(0xFF003640),
-    primaryContainer = Color(0xFF164D5A),
-    onPrimaryContainer = Color(0xFFB8F2FF),
-    secondary = Color(0xFFB99AFF),
-    onSecondary = Color(0xFF27124F),
-    secondaryContainer = Color(0xFF493375),
-    onSecondaryContainer = Color(0xFFE9DDFF),
-    tertiary = Color(0xFFFF8EC8),
-    onTertiary = Color(0xFF4A0029),
-    tertiaryContainer = Color(0xFF71104A),
-    onTertiaryContainer = Color(0xFFFFD9E9),
-    background = Color(0xFF070A18),
-    onBackground = Color(0xFFF5F5FF),
-    surface = Color(0xFF111832),
-    onSurface = Color(0xFFF5F5FF),
-    surfaceVariant = Color(0xFF28304D),
-    onSurfaceVariant = Color(0xFFABB8DD),
-    outline = Color(0xFF69759D),
+    onPrimary = Color(0xFF04121A),
+    primaryContainer = Color(0xFF12384A),
+    onPrimaryContainer = Color(0xFFD6F8FF),
+    secondary = Color(0xFFA78BFA),
+    onSecondary = Color(0xFF1B1030),
+    secondaryContainer = Color(0xFF33245A),
+    onSecondaryContainer = Color(0xFFEADFFF),
+    tertiary = Color(0xFFFF7AA8),
+    onTertiary = Color(0xFF3A0018),
+    tertiaryContainer = Color(0xFF5C1336),
+    onTertiaryContainer = Color(0xFFFFD9E7),
+    background = FluxInk,
+    onBackground = FluxText,
+    surface = FluxPanel,
+    onSurface = FluxText,
+    surfaceVariant = FluxPanelHi,
+    onSurfaceVariant = FluxMuted,
+    outline = FluxLine,
+    outlineVariant = Color(0xFF1B2540),
+    error = Color(0xFFFF8A9B),
+    onError = Color(0xFF2A0008),
+    errorContainer = Color(0xFF4A1520),
+    onErrorContainer = Color(0xFFFFD9DE),
+)
+
+/** FLUX type scale: tighter headings, roomier body text. */
+private val FluxTypography = Typography(
+    headlineLarge = TextStyle(fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+    headlineSmall = TextStyle(fontSize = 23.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp),
+    titleSmall = TextStyle(fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
+    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp),
+    bodySmall = TextStyle(fontSize = 12.sp, lineHeight = 17.sp),
+    labelLarge = TextStyle(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold),
+    labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp),
+    labelSmall = TextStyle(fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,22 +67,19 @@ fun NullgateTheme(content: @Composable () -> Unit) {
     val context = LocalContext.current
     remember { AccentStore.init(context); true }
     val accent = rememberAccentColor()
-    val scheme = NeuralDarkColors.copy(
+    val scheme = FluxDarkColors.copy(
         primary = accent,
         onPrimary = Color(0xFF04121A),
-        primaryContainer = accent.copy(alpha = 0.28f).compositeOver(NeuralDarkColors.surface),
+        primaryContainer = accent.copy(alpha = 0.26f).compositeOver(FluxDarkColors.surface),
         onPrimaryContainer = Color(0xFFF5F5FF),
-        secondary = accent,
     )
     MaterialTheme(
         colorScheme = scheme,
-        typography = Typography(),
+        typography = FluxTypography,
     ) {
-        // Every tap used to flash a near-white press highlight (the ripple is
-        // tinted from `onSurface`, which is almost white here) over the dark
-        // glass cards — read as a "white hitbox" on any button. The highlight is
-        // now fully transparent for both plain `clickable` composables (the
-        // foundation local) and the Material components (the M3 local).
+        // The old ripple flashed near-white over the dark glass and read as a
+        // "white hitbox". Press feedback is now scale-only, so both the
+        // foundation and Material ripples stay transparent.
         CompositionLocalProvider(
             LocalIndication provides ripple(color = Color.Transparent),
             LocalRippleConfiguration provides RippleConfiguration(color = Color.Transparent),

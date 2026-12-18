@@ -231,7 +231,7 @@ private fun CreateNetworkDialog(onDismiss: () -> Unit) {    var name by remember
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
 
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (ticket == null) "Create a network" else "Network created") },
         text = {
@@ -280,7 +280,7 @@ private fun JoinDialog(onDismiss: () -> Unit, onScanTicket: ((String?) -> Unit) 
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text("Join a network") },
         text = {
@@ -370,7 +370,7 @@ private fun FriendInviteDialog(status: NetworkStatus?, onDismiss: () -> Unit) {
             InviteLink.build(ticket, status?.name.orEmpty(), EngineHolder.activeProfile.value.displayName)
         }.onFailure { error = it.message ?: "Could not create invite" }.getOrNull()
     }
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add friend") },
         text = {
@@ -401,7 +401,7 @@ private fun PeerTicketDialog(status: NetworkStatus?, onDismiss: () -> Unit) {
     var singleUse by remember { mutableStateOf(status?.peerTicketSingleUse ?: false) }
     LaunchedEffect(Unit) { ticket = runCatching { EngineHolder.ticket() }.getOrNull() }
 
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text("Join ticket") },
         text = {
@@ -441,7 +441,7 @@ private fun SimpleTicketDialog(
 ) {
     var ticket by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { ticket = runCatching { load() }.getOrElse { "Error: ${it.message}" } }
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { ticket?.let { QrAndText(it) } ?: Text("Loading…") },
@@ -457,7 +457,7 @@ private fun AuditLogDialog(onDismiss: () -> Unit) {
             EngineHolder.auditLog().map { "${it.action} — ${it.actorName ?: it.actorNodeId.take(10)}" }
         }.getOrElse { listOf("Error: ${it.message}") }
     }
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text("Activity log") },
         text = {
@@ -479,7 +479,7 @@ private fun SettingsDialog(status: NetworkStatus?, onDismiss: () -> Unit) {
     var accessOff by remember { mutableStateOf(self?.accessDisabled ?: false) }
     val scope = rememberCoroutineScope()
 
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text("Settings") },
         text = {
@@ -512,7 +512,7 @@ private fun OriginatorKeyDialog(onDismiss: () -> Unit, allowExport: Boolean) {
     var exported by remember { mutableStateOf<String?>(null) }
     var importCode by remember { mutableStateOf("") }
 
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (allowExport) "Originator key" else "Restore originator access") },
         text = {
@@ -568,7 +568,7 @@ private fun MemberDetailDialog(
         ?: member.hostname ?: member.nodeId.take(12)
     val avatar = member.profileAvatar?.let { Base64.encodeToString(it, Base64.NO_WRAP) }
 
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text("Member profile") },
         text = {
@@ -663,7 +663,7 @@ private fun ConfirmDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
 ) {
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = { Text(body) },
@@ -681,7 +681,7 @@ private fun TextPromptDialog(
     onConfirm: (String) -> Unit,
 ) {
     var value by remember { mutableStateOf(initial) }
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
@@ -757,17 +757,17 @@ private fun QrAndText(text: String) {
 @Composable
 private fun UpdateInfoDialog(onDismiss: () -> Unit) {
     val changes = listOf(
-        "Joining is instant: type the 5-character code or scan the QR and you are in — no host approval needed.",
-        "Chat rebuilt WhatsApp-style: bubbles fit the message and the typing indicator stays compact.",
-        "Photos keep their real aspect ratio; tap one for a full-screen viewer with pinch zoom, pan and double-tap zoom.",
-        "Long-press a message for Copy, Reply or Delete. Only your own messages can be deleted.",
-        "Swipe a message sideways to reply with a quote.",
-        "Members list shows each peer's ping with a Direct or Relay label; open a profile for latency tips.",
-        "Voice chat: lower delay (80 ms jitter buffer), a cleaner mic indicator and a safe stop when the network drops.",
-        "Profile background: pick a photo or a looping video from the gallery. Photos access is used only for this and the file stays on this device.",
-        "Update info is now a button that opens this list. Credit · made by sham & slanZN",
+        "Complete interface rebuild: a new FLUX design language replaces the old screens — aurora backdrop, glass surfaces, floating dock and spring motion everywhere.",
+        "New home command deck: a live network core, device and latency stats, and one-tap access to Network, Members, Chat and Settings.",
+        "Chat restyled: gradient bubbles, a glass composer, a presence-aware header and the same WhatsApp-style grouping, photos, replies and voice.",
+        "Members and network screens rebuilt with presence rings, latency chips and clear Direct or Relay labels.",
+        "Settings reorganised into Identity, Voice, Network, Danger zone and About groups with a cleaner row layout.",
+        "Every tab now slides and scales with shared-axis motion; cards rise in a staggered flow and press with a spring.",
+        "Accent colours now apply across the whole new interface, including the dock, the network core and glass borders.",
+        "Profile backgrounds and looping video still work behind the new aurora layer.",
+        "Final GVAN release: 1.9.3 is the last version. Credit · made by sham & slanZN",
     )
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text("Update info") },
         text = {

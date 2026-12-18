@@ -13,6 +13,7 @@ import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -30,6 +31,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -227,23 +229,53 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
             ),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(ChatPanel.copy(alpha = .94f), ChatPanelBright.copy(alpha = .78f)),
+                    )
+                )
+                .border(1.dp, Color.White.copy(alpha = .10f), RoundedCornerShape(20.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "Chat",
-                color = ChatText,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                "${status.members.size} members · $onlineCount online",
-                color = ChatMuted,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(MaterialTheme.colorScheme.primary, FluxViolet),
+                        )
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.Chat,
+                    contentDescription = null,
+                    tint = FluxInk,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text(
+                    status.name.ifBlank { "Network chat" },
+                    color = ChatText,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${status.members.size} members · $onlineCount online",
+                    color = ChatMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            FluxChip("LIVE", FluxMint)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
@@ -252,7 +284,32 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text("No messages yet", color = ChatText, style = MaterialTheme.typography.titleMedium)
+                    Box(
+                        Modifier
+                            .size(76.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(MaterialTheme.colorScheme.primary.copy(alpha = .28f), Color.Transparent),
+                                )
+                            )
+                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .35f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Default.Chat,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(30.dp),
+                        )
+                    }
+                    Spacer(Modifier.size(14.dp))
+                    Text(
+                        "No messages yet",
+                        color = ChatText,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
                     Text(
                         "Send the first message to your network.",
                         color = ChatMuted,
@@ -400,7 +457,8 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
                     .fluidPress(attachSource)
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(ChatPanelBright),
+                    .background(Brush.linearGradient(listOf(ChatPanelBright, ChatPanel)))
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .26f), CircleShape),
             ) {
                 Icon(
                     Icons.Default.Add,
@@ -409,14 +467,21 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
                     modifier = Modifier.size(20.dp),
                 )
             }
-            // Compact, WhatsApp-style composer: one rounded pill that starts at
-            // a single line and grows to five, so the chat keeps the screen.
+            // Compact FLUX composer: one glass pill that starts at a single
+            // line and grows to five, lighting its edge while you type.
+            val composerEdge by animateColorAsState(
+                targetValue = if (draft.isNotEmpty()) MaterialTheme.colorScheme.primary.copy(alpha = .55f)
+                else Color.White.copy(alpha = .10f),
+                animationSpec = tween(240),
+                label = "composer-edge",
+            )
             Box(
                 Modifier
                     .weight(1f)
-                    .heightIn(min = 40.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(ChatPanel)
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Brush.linearGradient(listOf(ChatPanel, ChatPanelBright.copy(alpha = .82f))))
+                    .border(1.dp, composerEdge, RoundedCornerShape(22.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -457,12 +522,21 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
                     .fluidPress(sendSource)
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(if (canSend) MaterialTheme.colorScheme.primary else ChatPanelBright),
+                    .background(
+                        if (canSend) Brush.linearGradient(
+                            listOf(MaterialTheme.colorScheme.primary, FluxViolet),
+                        ) else Brush.linearGradient(listOf(ChatPanelBright, ChatPanel))
+                    )
+                    .border(
+                        1.dp,
+                        if (canSend) Color.White.copy(alpha = .30f) else Color.White.copy(alpha = .08f),
+                        CircleShape,
+                    ),
             ) {
                 Icon(
                     Icons.Default.Send,
                     contentDescription = "Send message",
-                    tint = ChatBg,
+                    tint = if (canSend) FluxInk else ChatMuted,
                     modifier = Modifier.size(20.dp),
                 )
             }
@@ -536,6 +610,23 @@ private fun ChatBubble(
         Color(0xFFFFD166),
     )
     val bubbleColor = if (own) Color(0xFF1B5E58) else bubblePalette[idx]
+    val accent = MaterialTheme.colorScheme.primary
+    val bubbleShape = RoundedCornerShape(
+        topStart = if (showHeader) 20.dp else 8.dp,
+        topEnd = if (showHeader) 20.dp else 8.dp,
+        bottomStart = if (own) 20.dp else 5.dp,
+        bottomEnd = if (own) 5.dp else 20.dp,
+    )
+    val bubbleBrush = if (own) {
+        Brush.linearGradient(listOf(accent.copy(alpha = .34f), Color(0xFF3B2E72).copy(alpha = .62f)))
+    } else {
+        Brush.linearGradient(listOf(bubbleColor.copy(alpha = .92f), FluxPanelHi.copy(alpha = .88f)))
+    }
+    val bubbleEdge = if (own) {
+        Brush.linearGradient(listOf(accent.copy(alpha = .65f), FluxViolet.copy(alpha = .45f)))
+    } else {
+        Brush.linearGradient(listOf(Color.White.copy(alpha = .16f), Color.White.copy(alpha = .03f)))
+    }
     val senderColor = if (own) Color(0xFF9CF5E6) else namePalette[idx]
     val isHost = member?.profileKind == "host"
     val isMedia = item.text.startsWith(CHAT_MEDIA_PREFIX)
@@ -595,20 +686,18 @@ private fun ChatBubble(
             Modifier.fillMaxWidth().offset { IntOffset(dragX.roundToInt(), 0) },
             horizontalArrangement = if (own) Arrangement.End else Arrangement.Start,
         ) {
-            // WhatsApp-style bubble: wraps its text (or the photo's own aspect
-            // ratio), never stretches to fill the chat.
+            // FLUX bubble: gradient glass with a lit edge. It still wraps its
+            // text (or the photo's own aspect ratio) instead of stretching.
             Surface(
-                color = bubbleColor,
-                shape = RoundedCornerShape(
-                    topStart = if (showHeader) 14.dp else 6.dp,
-                    topEnd = if (showHeader) 14.dp else 6.dp,
-                    bottomStart = if (own) 14.dp else 3.dp,
-                    bottomEnd = if (own) 3.dp else 14.dp,
-                ),
+                color = Color.Transparent,
+                shape = bubbleShape,
                 tonalElevation = 0.dp,
                 modifier = Modifier
                     .widthIn(max = maxBubbleWidth)
                     .graphicsLayer { scaleX = menuScale; scaleY = menuScale }
+                    .clip(bubbleShape)
+                    .background(bubbleBrush)
+                    .border(1.dp, bubbleEdge, bubbleShape)
                     .combinedClickable(
                         onClick = { if (isMedia && photo != null) onMediaClick(photo) },
                         onLongClick = { showMenu = true },
@@ -922,7 +1011,7 @@ fun ProfileDialog(onDismiss: () -> Unit, onEdit: (Dialog) -> Unit) {
     val status by EngineHolder.status.collectAsState()
     val kind = status?.members?.firstOrNull { it.isSelf }?.profileKind
         ?: if (status?.isOriginator == true) "host" else "guest"
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text("Profile") },
         text = {
@@ -1052,7 +1141,7 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text("Edit profile") },
         text = {
