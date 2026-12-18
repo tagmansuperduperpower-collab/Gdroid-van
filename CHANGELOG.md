@@ -1,5 +1,6 @@
 ## 1.9.2 — Big update
 
+- Update info wording cleaned up for the 1.9.2 hotfix release.
 - Gallery access for the profile background: tapping Add background now asks for
   photos access (READ_MEDIA_IMAGES on Android 13+, storage on older versions),
   then opens the picker. A denied permission still opens the system picker, and

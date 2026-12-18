@@ -758,9 +758,9 @@ private fun QrAndText(text: String) {
 private fun UpdateInfoDialog(onDismiss: () -> Unit) {
     val changes = listOf(
         "Joining is instant: type the 5-character code or scan the QR and you are in — no host approval needed.",
-        "Chat rebuilt WhatsApp-style: bubbles fit the message, a compact typing pill, and the composer sits on the keyboard with no empty gap.",
+        "Chat rebuilt WhatsApp-style: bubbles fit the message and the typing indicator stays compact.",
         "Photos keep their real aspect ratio; tap one for a full-screen viewer with pinch zoom, pan and double-tap zoom.",
-        "Long-press a message for the animated Copy / Reply / Delete menu. Only your own messages can be deleted.",
+        "Long-press a message for Copy, Reply or Delete. Only your own messages can be deleted.",
         "Swipe a message sideways to reply with a quote.",
         "Members list shows each peer's ping with a Direct or Relay label; open a profile for latency tips.",
         "Voice chat: lower delay (80 ms jitter buffer), a cleaner mic indicator and a safe stop when the network drops.",
