@@ -1,46 +1,46 @@
-# Gdroid van
+![GVAN](img/gvan-icon.png)
 
-Gdroid van ialah fork penuh [Nullgate](https://github.com/steeb-k/nullgate) untuk Android. Projek ni dibawa oleh **Sham**, owner server Discord Gvan.
+Gdroid van is a full fork of [Nullgate](https://github.com/steeb-k/nullgate) for Android, maintained by **Sham**, owner of the Gvan Discord community.
 
-## Tentang Gdroid van
+## About Gdroid van
 
-Gdroid van ialah versi Android Nullgate, rangkaian mesh peer-to-peer yang bagi peranti boleh berhubung terus dengan sambungan terenkripsi. App ni guna Kotlin, Jetpack Compose Material Design 3, Rust, UniFFI dan Android VPN Service.
+Gdroid van is the Android version of Nullgate, a peer-to-peer mesh network that lets devices connect directly over an encrypted link. The app is built with Kotlin, Jetpack Compose Material Design 3, Rust, UniFFI and Android VPN Service.
 
-> Projek ni masih dibangunkan dan mungkin ada bug, termasuk bahagian ping dan animasi Jetpack Compose Material Design 3 yang dibuat untuk Gdroid van.
+> The project is still in development and may have bugs, including the ping and the Jetpack Compose Material Design 3 animations built for Gdroid van.
 
 ## Gdroid van v1.0.0
 
-Release pertama Gdroid van menyediakan dua APK:
+The first Gdroid van release ships two APKs:
 
-- **Telefon moden** — `arm64-v8a`, untuk kebanyakan telefon Android moden 64-bit.
-- **Telefon lama** — `armeabi-v7a`, untuk telefon Android lama 32-bit yang masih disokong.
+- **Modern phones** — `arm64-v8a`, for most modern 64-bit Android phones.
+- **Older phones** — `armeabi-v7a`, for older 32-bit Android phones that are still supported.
 
-Muat turun kedua-dua versi daripada halaman [GitHub Releases](https://github.com/tagmansuperduperpower-collab/Gdroid-van/releases).
+Download both versions from the [GitHub Releases](https://github.com/tagmansuperduperpower-collab/Gdroid-van/releases) page.
 
 ## Roadmap
 
-Status sekarang (1.9.2):
+Current status (1.9.2):
 
-- **Chat** — dah ada: teks, gambar, reply dan delete
-- **Profile** — dah ada: nama, bio, gambar dan background
-- **Add friends** — dah ada: guna kod 5 aksara atau QR
-- **Voice chat** — dah ada
-- **Lain-lain** — bot Gdroid van dan kerja kurangkan ping
+- **Chat** — done: text, photos, reply and delete
+- **Profile** — done: name, bio, picture and background
+- **Add friends** — done: 5-character code or QR
+- **Voice chat** — done
+- **Other** — Gdroid van bot and ping improvements
 
-Sham sambung update GVAN dari 1.9.0 sampai 1.9.3. 1.9.3 ialah versi terakhir, lepas tu tak ada update lagi.
+Sham is continuing GVAN updates from 1.9.0 through 1.9.3. 1.9.3 will be the last version, and there will be no more GVAN updates after that.
 
-## Cara Sham membina APK
+## How Sham builds the APK
 
-Keperluan utama:
+Requirements:
 
 - JDK 17
 - Android SDK 35
 - Android NDK 27.3
 - Rust stable
 - `cargo-ndk`
-- Target Rust `aarch64-linux-android` dan `armv7-linux-androideabi`
+- Rust targets `aarch64-linux-android` and `armv7-linux-androideabi`
 
-Clone repo dan bina APK release:
+Clone the repo and build the release APK:
 
 ```bash
 git clone https://github.com/tagmansuperduperpower-collab/Gdroid-van.git
@@ -51,21 +51,21 @@ cd android
 ./gradlew :app:assembleRelease
 ```
 
-Gradle akan membina engine Rust untuk kedua-dua ABI dan menghasilkan dua fail APK di:
+Gradle builds the Rust engine for both ABIs and produces two APK files at:
 
 ```text
 android/app/build/outputs/apk/release/app-arm64-v8a-release.apk
 android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk
 ```
 
-APK release perlu ditandatangani dengan keystore Android yang sama untuk setiap release supaya pengguna boleh mengemas kini aplikasi tanpa uninstall versi sebelumnya. Jangan commit `keystore.properties` atau fail keystore ke repo.
+Release APKs must be signed with the same Android keystore for every release so users can update the app without uninstalling the previous version. Never commit `keystore.properties` or the keystore file to the repo.
 
-## Nota pembangunan
+## Development notes
 
-Gdroid van masih dibangunkan. Kalau ada masalah, hantar model telefon, versi Android, APK yang dipasang (64-bit atau 32-bit), logcat dan langkah untuk ulang masalah tu.
+Gdroid van is still in development. If you run into a problem, include your phone model, Android version, which APK you installed (64-bit or 32-bit), logcat and the steps to reproduce it.
 
-Akhir sekali, ini dibuat oleh **Sham**. Mohon maaf jika terdapat sebarang masalah dan terima kasih kerana mencuba Gdroid van.
+Finally, this was made by **Sham**. Sorry for any problems, and thanks for trying Gdroid van.
 
-## Kredit dan lesen
+## Credits and license
 
-Gdroid van ialah fork Nullgate dan kekalkan asas rangkaian Rust, iroh, Android VPN serta lesen GPL-3.0-or-later daripada projek asal. Detail teknikal ada dalam [LICENSE](LICENSE) dan folder [`docs/`](docs/).
+Gdroid van is a fork of Nullgate and keeps the original Rust, iroh and Android VPN foundation plus the GPL-3.0-or-later license. See [LICENSE](LICENSE) and the [`docs/`](docs/) folder for technical details.

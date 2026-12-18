@@ -45,49 +45,49 @@ Pre-1.0; prereleases are tagged `v<version>-test<N>`.
 
 ## [2.0.0] - 2026-12-14
 
-- **Chat teks-only:** halaman Members ditukar menjadi Chat, menggunakan authenticated private P2P gossip.
-- Semua ahli network boleh melihat dan membalas mesej; hanya teks dihantar (tiada file, foto, video atau voice message).
-- Nama pengirim dipaparkan, setiap ahli mendapat warna bubble yang konsisten, dan typing indicator `typing . . .` ditunjukkan secara live.
-- Mesej sistem memberitahu semua ahli apabila ahli baharu masuk ke network.
+- **Text-only chat:** the Members page is now Chat, using authenticated private P2P gossip.
+- All network members can read and reply to messages; only text is sent (no files, photos, videos or voice messages).
+- Sender names are shown, each member gets a consistent bubble color, and the typing indicator `typing . . .` is shown live.
+- System messages tell all members when a new member joins the network.
 
 ## [Unreleased]
 
 ## [1.3.0] - 2026-12-12
 
 ### Added
-- Profile manager local-only dengan lebih daripada satu profile Peranti, Pemain, atau Guest.
-- Switching profile aktif, tambah profile, edit profile bukan aktif, dan delete profile dengan confirmation.
-- Migrasi automatik profile tunggal v1.2.0 kepada storage profile versioned tanpa menghantar data ke P2P.
+- Local-only profile manager with multiple Device, Player or Guest profiles.
+- Switch the active profile, add profiles, edit inactive profiles, and delete profiles with confirmation.
+- Automatic migration of the single v1.2.0 profile to versioned profile storage without sending data over P2P.
 
 ### Changed
-- Header UI kini sentiasa memaparkan profile aktif dan berubah serta-merta selepas switching.
-- Nama APK release mengandungi versi dan ABI: `Gdroid van 1.3.0 arm64-v8a.apk` serta
+- The UI header now always shows the active profile and updates immediately after switching.
+- Release APK names include the version and ABI: `Gdroid van 1.3.0 arm64-v8a.apk` and
   `Gdroid van 1.3.0 armeabi-v7a.apk`.
-- Workspace dan Android version dinaikkan kepada `1.3.0` (`versionCode 10300`).
+- Workspace and Android version bumped to `1.3.0` (`versionCode 10300`).
 
 ### Fixed
-- Profile lama tidak lagi tertindih apabila menambah atau menukar profile.
-- Active profile dipulihkan dengan betul selepas app dimulakan semula.
+- Old profiles no longer overlap when adding or switching profiles.
+- The active profile is restored properly after the app restarts.
 
 ## [1.2.0] - 2026-12-12
 
 ### Added
-- Local-only profile untuk identiti **Peranti**, **Pemain**, atau **Guest**, dengan display name,
-  icon, dan bio ringkas yang disimpan secara selamat di peranti Android.
-- Profile card pada header network dan akses **My profile** daripada menu utama.
+- Local-only profiles for **Device**, **Player** or **Guest** identity, with a display name,
+  icon and short bio stored safely on the Android device.
+- Profile card in the network header and **My profile** access from the main menu.
 
 ### Changed
-- Refreshed Android UI dengan penjenamaan Gdroid van, susun atur Material 3 yang lebih kemas,
-  state profile yang jelas, dan transition/animasi Compose yang lebih halus.
-- Workspace dan Android version dinaikkan kepada `1.2.0` (`versionCode 10200`); package id dan
-  protokol P2P dikekalkan untuk keserasian.
-- Nama asset release Android ditetapkan kepada `Gdroid-van-arm64-v8a.apk` dan
+- Refreshed Android UI with Gdroid van branding, a tidier Material 3 layout, clear profile
+  state, and smoother Compose transitions and animations.
+- Workspace and Android version bumped to `1.2.0` (`versionCode 10200`); package id and
+  P2P protocol kept for compatibility.
+- Android release asset names set to `Gdroid-van-arm64-v8a.apk` and
   `Gdroid-van-armeabi-v7a.apk`.
 
 ### Fixed
-- Validasi input profile dihadkan panjangnya supaya paparan UI kekal kemas dan tidak membebankan
-  storage tempatan.
-- Pemeriksaan regresi Rust `ipn-core`: semua 82 unit test lulus.
+- Profile input validation now limits length so the UI stays tidy and does not burden local
+  storage.
+- Rust `ipn-core` regression check: all 82 unit tests pass.
 
 ## [1.1.0] - 2026-12-11
 
