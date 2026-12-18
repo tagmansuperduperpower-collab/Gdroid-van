@@ -1,4 +1,4 @@
-![GVAN](img/gvan-icon.png)
+(img/gvan-icon.png)
 
 Gdroid van is a full fork of [Nullgate](https://github.com/steeb-k/nullgate) for Android, maintained by **Sham**, owner of the Gvan Discord community.
 
