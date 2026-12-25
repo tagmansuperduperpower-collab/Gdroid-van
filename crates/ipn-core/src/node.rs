@@ -88,8 +88,16 @@ impl IrohNode {
         #[cfg(target_os = "android")]
         {
             use iroh::endpoint::{NetReportConfig, PortmapperConfig};
+            // Keep relay latency probes on. Many mobile carriers drop UDP/7842
+            // (relay QUIC), so without HTTPS probes the endpoint cannot rank
+            // relays and may home on a relay on another continent — which is
+            // exactly what adds hundreds of milliseconds to every relayed packet.
+            // The captive-portal check stays off so we don't pay for a
+            // /generate_204 round trip on every report.
+            let mut net_report = NetReportConfig::minimal();
+            net_report.https_probes = true;
             builder = builder
-                .net_report_config(NetReportConfig::minimal())
+                .net_report_config(net_report)
                 .portmapper_config(PortmapperConfig::Disabled);
         }
 

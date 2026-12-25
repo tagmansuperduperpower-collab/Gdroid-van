@@ -1139,7 +1139,7 @@ fun ProfileEditDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("Edit profile") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = ChatPanelBright),
                     shape = RoundedCornerShape(24.dp),

@@ -225,7 +225,8 @@ private fun JoinCodeCard(ticket: String?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CreateNetworkDialog(onDismiss: () -> Unit) {    var name by remember { mutableStateOf("") }
+private fun CreateNetworkDialog(onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
     var ticket by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -463,7 +464,7 @@ private fun AuditLogDialog(onDismiss: () -> Unit) {
         text = {
             val e = entries
             if (e == null) Text("Loading…")
-            else Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+            else Column {
                 if (e.isEmpty()) Text("No activity yet.")
                 e.forEach { Text(it, Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall) }
             }
@@ -572,7 +573,7 @@ private fun MemberDetailDialog(
         onDismissRequest = onDismiss,
         title = { Text("Member profile") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column {
                 androidx.compose.material3.Card(
                     colors = androidx.compose.material3.CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .55f),
@@ -758,20 +759,22 @@ private fun QrAndText(text: String) {
 private fun UpdateInfoDialog(onDismiss: () -> Unit) {
     val changes = listOf(
         "Complete interface rebuild: a new FLUX design language replaces the old screens — aurora backdrop, glass surfaces, floating dock and spring motion everywhere.",
-        "New home command deck: a live network core, device and latency stats, and one-tap access to Network, Members, Chat and Settings.",
+        "New home screen: a live network core, device and latency stats, and one-tap access to Network, Members, Chat and Settings.",
         "Chat restyled: gradient bubbles, a glass composer, a presence-aware header and the same WhatsApp-style grouping, photos, replies and voice.",
         "Members and network screens rebuilt with presence rings, latency chips and clear Direct or Relay labels.",
         "Settings reorganised into Identity, Voice, Network, Danger zone and About groups with a cleaner row layout.",
         "Every tab now slides and scales with shared-axis motion; cards rise in a staggered flow and press with a spring.",
         "Accent colours now apply across the whole new interface, including the dock, the network core and glass borders.",
         "Profile backgrounds and looping video still work behind the new aurora layer.",
+        "Fixed crashes in profile editing, member details, activity log and update info: dialogs now use a single scroll area.",
+        "Ping is steadier and relay selection is smarter on mobile data, where UDP is often blocked.",
         "Final GVAN release: 1.9.3 is the last version. Credit · made by sham & slanZN",
     )
     FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text("Update info") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column {
                 changes.forEach { line ->
                     Text(
                         "•  $line",

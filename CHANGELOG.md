@@ -11,7 +11,7 @@ design language called FLUX.
   the chat header with a travelling spark, the network core orb gained orbit
   ticks, two satellites and a breathing halo, and empty states now use an
   orbital beacon ringed with rotating arcs.
-- New home command deck: an animated network core orb (counter-rotating light
+- New home screen: an animated network core orb (counter-rotating light
   arcs around a breathing plasma centre), live device/latency stats and a
   two-by-two grid of quick tiles for Network, Members, Chat and Settings.
 - Network and Members screens rebuilt with gradient-ring avatars, presence
@@ -33,6 +33,19 @@ design language called FLUX.
   same vocabulary.
 - Profile photo and looping video backgrounds still work behind the aurora
   layer.
+- Fixed crashes on profile edit, member details, activity log and update info:
+  those dialogs had two scroll areas nested inside each other, which Android
+  rejects; the dialog body is now the only scroll area.
+- Ping fixes: RTT is smoothed so it follows real improvements quickly but
+  ignores one-off spikes, stays valid across the 60-second background tick
+  instead of blinking out, and refreshes the members list as soon as a new
+  reading lands.
+- Relay fixes: Android now runs HTTPS relay latency probes, so on mobile
+  networks that block UDP/7842 the endpoint can still measure and pick the
+  nearest relay instead of falling back to a distant one.
+- Cleaner wording across home, members, chat, settings and dialogs; rounder
+  cards, dock and dialogs, livelier bounce and drift on the dock and hero
+  cards, and lighter drawing in the backdrop and avatars.
 
 ## 1.9.2 — Big update
 

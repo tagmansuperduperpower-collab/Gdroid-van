@@ -524,7 +524,11 @@ struct Inner {
     /// Forwarding table (virtual IP → peer), rebuilt from the roster each tick.
     routes: StdRwLock<RouteTable>,
     /// Last measured round-trip time per peer (ms) and when it was measured.
+    /// The value is smoothed so a single late packet doesn't make the UI jump.
     rtt: StdRwLock<HashMap<Id, (u32, u64)>>,
+    /// Bumped whenever a pong changes a stored RTT, so the tick knows to push a
+    /// fresh status to the UI without emitting on every idle tick.
+    rtt_updates: AtomicU64,
     /// The OS TUN interface, once routing is enabled (requires elevation).
     tun: StdRwLock<Option<Arc<RealTun>>>,
     /// Whether we've already attempted to bring up the TUN (open it once).
@@ -713,6 +717,7 @@ impl Engine {
             conns: StdRwLock::new(HashMap::new()),
             routes: StdRwLock::new(RouteTable::default()),
             rtt: StdRwLock::new(HashMap::new()),
+            rtt_updates: AtomicU64::new(0),
             tun: StdRwLock::new(None),
             tun_attempted: AtomicBool::new(false),
             assigned_ip: StdRwLock::new(None),
@@ -2119,7 +2124,7 @@ impl Engine {
                         .unwrap()
                         .get(id)
                         .filter(|(_, at)| {
-                            now_ms().saturating_sub(*at) < 15_000
+                            now_ms().saturating_sub(*at) < 90_000
                         })
                         .map(|(ms, _)| *ms)
                 },
@@ -2450,6 +2455,8 @@ async fn soft_disconnect(inner: &Arc<Inner>) {
     inner.social.lock().unwrap().clear_remote();
     inner.last_profile_broadcast.store(0, Ordering::SeqCst);
     inner.conntrack.clear();
+    inner.rtt.write().unwrap().clear();
+    inner.rtt_updates.store(0, Ordering::Relaxed);
     *inner.routes.write().unwrap() = RouteTable::default();
     let conns: Vec<Connection> = {
         let mut map = inner.conns.write().unwrap();
@@ -2495,6 +2502,11 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
     // Before the no-network bail-out: the endpoint is bound (and probing) either way.
     log_net_stats(inner, now_coarse);
 
+    // Pongs that arrived since the last tick count as a visible change; without
+    // this the status heartbeat only fired every ~30s and the latency figure sat
+    // frozen (or vanished) even while the mesh was live.
+    let rtt_changed = inner.rtt_updates.swap(0, Ordering::Relaxed) > 0;
+
     // Mesh latency probe: one 8-byte datagram per live connection, echoed by the
     // peer (see PING_MAGIC). This rides the same path as traffic, so the members
     // list shows the real direct/relay latency instead of a guess.
@@ -2506,12 +2518,14 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
             frame.extend_from_slice(&now_coarse.to_be_bytes());
             let _ = conn.send_datagram(Bytes::from(frame));
         }
-        // Forget stale readings from peers that stopped answering.
+        // Forget stale readings from peers that stopped answering. Keep them
+        // long enough to survive the 60s background tick so returning to the
+        // app shows the last known ping immediately instead of a blank.
         inner
             .rtt
             .write()
             .unwrap()
-            .retain(|_, (_, at)| now_coarse.saturating_sub(*at) < 30_000);
+            .retain(|_, (_, at)| now_coarse.saturating_sub(*at) < 180_000);
     }
 
     let (doc, cfg) = {
@@ -2627,6 +2641,7 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
         tracing::debug!("closing ghost connection to non-member {}", short(&id));
         c.close(0u32.into(), b"no longer a member");
         inner.conns.write().unwrap().remove(&id);
+        inner.rtt.write().unwrap().remove(&id);
         dirty |= inner
             .state
             .lock()
@@ -2956,7 +2971,7 @@ async fn tick(inner: &Arc<Inner>) -> Result<()> {
     // node.addr(), this device's own local/public IPs), so a pure dirty flag
     // would let those go stale in the UI forever.
     let seq = inner.tick_seq.fetch_add(1, Ordering::Relaxed);
-    if dirty || seq % 10 == 0 {
+    if dirty || rtt_changed || seq % 10 == 0 {
         let _ = inner.events.send(EngineEvent::Changed);
     }
     Ok(())
@@ -3587,12 +3602,27 @@ async fn register_mesh(inner: &Arc<Inner>, peer: Id, conn: Connection) {
                         let sent = u64::from_be_bytes(arr);
                         let now = now_ms();
                         if now >= sent {
-                            let rtt = u32::try_from(now - sent).unwrap_or(u32::MAX);
-                            inner
-                                .rtt
-                                .write()
-                                .unwrap()
-                                .insert(peer, (rtt, now));
+                            let sample = u32::try_from(now - sent).unwrap_or(u32::MAX);
+                            let mut rtt = inner.rtt.write().unwrap();
+                            // Fast to follow an improvement, gentle on a spike:
+                            // a single slow packet (GC pause, radio wake) no longer
+                            // makes the displayed latency jump around.
+                            let smoothed = match rtt.get(&peer) {
+                                Some((prev, at)) if now.saturating_sub(*at) < 20_000 => {
+                                    if sample <= *prev {
+                                        sample
+                                    } else {
+                                        ((*prev as u64 * 3 + sample as u64 + 2) / 4) as u32
+                                    }
+                                }
+                                _ => sample,
+                            };
+                            let changed = rtt.get(&peer).map(|(p, _)| *p != smoothed).unwrap_or(true);
+                            rtt.insert(peer, (smoothed, now));
+                            drop(rtt);
+                            if changed {
+                                inner.rtt_updates.fetch_add(1, Ordering::Relaxed);
+                            }
                         }
                     }
                     continue;
@@ -3695,6 +3725,7 @@ async fn register_mesh(inner: &Arc<Inner>, peer: Id, conn: Connection) {
             }
         };
         if evicted {
+            inner2.rtt.write().unwrap().remove(&peer);
             // A deliberate close is routine; anything else is a real drop worth a warn
             // with the QUIC reason, so intermittent drops are diagnosable from the log.
             match &reason {

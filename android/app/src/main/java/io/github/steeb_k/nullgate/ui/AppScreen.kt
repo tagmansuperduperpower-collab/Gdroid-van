@@ -215,18 +215,18 @@ private fun HomeTab(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            FluxSurface(glow = accent, corner = 32.dp, padding = 20.dp) {
+            FluxSurface(glow = accent, corner = 34.dp, padding = 22.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "PRIVATE NETWORK",
+                            "YOUR NETWORK",
                             color = if (online) accent else FluxViolet,
-                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.6.sp),
                             fontWeight = FontWeight.Bold,
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            if (status == null) "Build your private world" else status.name,
+                            if (status == null) "No network yet" else status.name,
                             color = FluxText,
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
@@ -234,7 +234,7 @@ private fun HomeTab(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            if (status == null) "A calm command center for your P2P devices."
+                            if (status == null) "Create one or join with a code."
                             else "${status.members.size} devices · ${status.selfIp ?: "IP pending"}",
                             color = FluxMuted,
                             style = MaterialTheme.typography.bodySmall,
@@ -278,7 +278,7 @@ private fun HomeTab(
             }
         }
         item { StatsRow(status) }
-        item { FluxSectionTitle("Command deck", "swipe to switch") }
+        item { FluxSectionTitle("Shortcuts", "swipe tabs") }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FluxActionTile(
@@ -292,7 +292,7 @@ private fun HomeTab(
                 )
                 FluxActionTile(
                     "Members",
-                    "Live presence and latency",
+                    "Who's online and their ping",
                     Icons.Default.People,
                     FluxViolet,
                     onMembers,
@@ -314,7 +314,7 @@ private fun HomeTab(
                 )
                 FluxActionTile(
                     "Settings",
-                    "Identity, voice and relays",
+                    "Profile, voice and relays",
                     Icons.Default.Tune,
                     FluxRose,
                     onSettings,
@@ -323,7 +323,7 @@ private fun HomeTab(
                 )
             }
         }
-        item { FluxSectionTitle("Active identity") }
+        item { FluxSectionTitle("Your profile") }
         item { IdentityCard(profile, onProfile) }
         item {
             Text(
@@ -344,40 +344,44 @@ private fun StatsRow(status: NetworkStatus?) {
     val total = status?.members?.size ?: 0
     val bestPing = status?.members?.mapNotNull { it.pingMs?.toInt() }?.minOrNull()
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-        StatPill("$total", "devices", accent, Modifier.weight(1f))
-        StatPill("$online", "online", FluxMint, Modifier.weight(1f))
+        StatPill("$total", "devices", accent, Modifier.weight(1f), index = 0)
+        StatPill("$online", "online", FluxMint, Modifier.weight(1f), index = 1)
         StatPill(
-            if (bestPing != null) "$bestPing" else "—",
-            if (bestPing != null) "ms best" else "latency",
+            if (bestPing != null) "$bestPing ms" else "—",
+            if (bestPing != null) "best ping" else "ping",
             if (bestPing != null && bestPing < 120) FluxViolet else FluxAmber,
             Modifier.weight(1f),
+            index = 2,
         )
     }
 }
 
 @Composable
-private fun StatPill(value: String, label: String, tint: Color, modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(FluxPanel.copy(alpha = .78f))
-            .border(1.dp, tint.copy(alpha = .22f), RoundedCornerShape(18.dp))
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(value, color = tint, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        Text(
-            label,
-            color = FluxMuted,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-            maxLines = 1,
-        )
+private fun StatPill(value: String, label: String, tint: Color, modifier: Modifier = Modifier, index: Int = 0) {
+    FluidAppear(modifier = modifier, index = index + 5) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(FluxPanel.copy(alpha = .78f))
+                .border(1.dp, tint.copy(alpha = .24f), RoundedCornerShape(20.dp))
+                .padding(vertical = 11.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(value, color = tint, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                label,
+                color = FluxMuted,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                maxLines = 1,
+            )
+        }
     }
 }
 
 @Composable
 private fun IdentityCard(profile: LocalProfile, onClick: () -> Unit) {
-    FluxSurface(Modifier.fillMaxWidth(), onClick = onClick, corner = 24.dp, padding = 15.dp) {
+    FluxSurface(Modifier.fillMaxWidth(), onClick = onClick, corner = 28.dp, padding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FluxAvatar(
                 bitmap = profile.avatarBase64?.let { decodeAvatar(it) },
@@ -394,7 +398,7 @@ private fun IdentityCard(profile: LocalProfile, onClick: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    profile.bio.ifBlank { "Add a short bio to your network identity" },
+                    profile.bio.ifBlank { "Tap to add a short bio" },
                     color = FluxMuted,
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 2,
@@ -467,7 +471,7 @@ private fun NetworkHero(
     val role = status.members.firstOrNull { it.isSelf }?.profileKind
         ?: status.selfRole.takeIf { it.isNotBlank() }
         ?: "guest"
-    FluxSurface(glow = accent, corner = 30.dp, padding = 20.dp) {
+    FluxSurface(glow = accent, corner = 34.dp, padding = 22.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FluxAvatar(
                 bitmap = profile.avatarBase64?.let { decodeAvatar(it) },
@@ -511,26 +515,23 @@ private fun NetworkHero(
         FluxToggle(status.online, onToggle)
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+            FluxPrimaryButton(
+                text = "Add friend",
                 onClick = onAddFriend,
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accent,
-                    contentColor = FluxInk,
-                ),
-            ) { Text("Add friend", fontWeight = FontWeight.Bold) }
+                tint = accent,
+            )
             AnimatedVisibility(
                 visible = status.online && !status.routing,
                 modifier = Modifier.weight(1f),
                 enter = fadeIn(tween(220)) + scaleIn(initialScale = .92f),
                 exit = fadeOut(tween(160)) + scaleOut(targetScale = .94f),
             ) {
-                OutlinedButton(
+                FluxOutlineButton(
+                    text = if (needsConsent) "Enable VPN" else "Enable routing",
                     onClick = onEnableRouting,
-                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text(if (needsConsent) "Enable · VPN" else "Enable routing", maxLines = 1) }
+                )
             }
         }
     }
@@ -551,12 +552,15 @@ private fun MemberCard(
         ping < 180 -> FluxAmber
         else -> FluxRose
     }
-    FluxSurface(modifier.fillMaxWidth(), onClick = { onMember(m) }, corner = 24.dp, padding = 14.dp) {
+    val avatarBitmap = remember(m.profileAvatar) {
+        m.profileAvatar?.let {
+            android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
+        }
+    }
+    FluxSurface(modifier.fillMaxWidth(), onClick = { onMember(m) }, corner = 28.dp, padding = 15.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FluxAvatar(
-                bitmap = m.profileAvatar?.let {
-                    android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
-                },
+                bitmap = avatarBitmap,
                 size = 50.dp,
                 label = m.profileName ?: m.hostname ?: "?",
                 online = m.online,
@@ -628,7 +632,7 @@ private fun MembersTab(status: NetworkStatus?, onMember: (MemberView) -> Unit) {
     val speakingPeers by VoiceChat.speakingPeers.collectAsState()
     val localSpeaking by VoiceChat.localSpeaking.collectAsState()
     if (status == null) {
-        EmptyState("Join a network to view the members list")
+        EmptyState("Join a network to see its members")
         return
     }
     val online = status.members.count { it.online }
@@ -646,7 +650,7 @@ private fun MembersTab(status: NetworkStatus?, onMember: (MemberView) -> Unit) {
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "$online of ${status.members.size} online · names, roles, avatars and latency shared by the network",
+                    "$online of ${status.members.size} online · tap a member for details",
                     color = FluxMuted,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 4.dp),
@@ -696,31 +700,31 @@ private fun NoNetwork(onCreate: () -> Unit, onJoin: () -> Unit) {
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "Your private network",
+            "No network yet",
             color = FluxText,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
         )
         Text(
-            "Create a P2P network or join with a five-character code.",
+            "Create a network, or join one with a 5-character code.",
             color = FluxMuted,
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
         )
-        Button(
+        FluxPrimaryButton(
+            text = "Create network",
             onClick = onCreate,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = FluxInk),
-        ) { Text("Create network", fontWeight = FontWeight.Bold) }
+            tint = accent,
+        )
         Spacer(Modifier.height(10.dp))
-        OutlinedButton(
+        FluxOutlineButton(
+            text = "Join with a code",
             onClick = onJoin,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-        ) { Text("Join with a code") }
+        )
     }
 }
 
@@ -744,7 +748,7 @@ private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVo
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    "Identity, network, voice and relays.",
+                    "Profile, voice, network and relays.",
                     color = FluxMuted,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(top = 4.dp),
@@ -755,7 +759,7 @@ private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVo
         item {
             SettingButton(
                 "Profile",
-                "Edit shared picture, name and short bio",
+                "Edit your name, picture and bio",
                 Icons.Default.AccountCircle,
                 onClick = { onAction(Dialog.Profile) },
             )
@@ -777,7 +781,7 @@ private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVo
         item {
             SettingButton(
                 "Network settings",
-                "Rename, freeze, tickets and administration",
+                "Rename, freeze, tickets and admin",
                 Icons.Default.Lan,
                 onClick = { onAction(Dialog.Settings) },
             )
@@ -785,7 +789,7 @@ private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVo
         item {
             SettingButton(
                 "Activity log",
-                "Review authenticated network events",
+                "Review network activity",
                 Icons.Default.History,
                 onClick = { onAction(Dialog.AuditLog) },
             )
@@ -793,7 +797,7 @@ private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVo
         item {
             SettingButton(
                 "Relay servers",
-                "Configure GVAN device-level relay fallback",
+                "Add your own relay for lower latency",
                 Icons.Default.Dns,
                 onClick = { onAction(Dialog.Relays) },
             )
@@ -849,7 +853,7 @@ private fun SettingButton(
     accent: Color = Color.Unspecified,
 ) {
     val tint = if (accent == Color.Unspecified) MaterialTheme.colorScheme.primary else accent
-    FluxSurface(Modifier.fillMaxWidth().heightIn(min = 72.dp), onClick = onClick, corner = 22.dp, padding = 13.dp) {
+    FluxSurface(Modifier.fillMaxWidth().heightIn(min = 74.dp), onClick = onClick, corner = 26.dp, padding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
@@ -897,7 +901,7 @@ private fun AccentPickerCard() {
         android.graphics.Color.colorToHSV(custom, hsv)
         mutableStateOf(hsv[0])
     }
-    FluxSurface(Modifier.fillMaxWidth(), corner = 24.dp, padding = 16.dp) {
+    FluxSurface(Modifier.fillMaxWidth(), corner = 30.dp, padding = 18.dp) {
         Text(
             "Accent color",
             color = FluxText,
@@ -905,7 +909,7 @@ private fun AccentPickerCard() {
             fontWeight = FontWeight.Bold,
         )
         Text(
-            "Pick a colour or let the whole interface cycle as a rainbow.",
+            "Pick a colour for the whole app, or cycle the rainbow.",
             color = FluxMuted,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
@@ -1025,7 +1029,7 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val liveTint = if (active) FluxMint else accent
 
-    FluxSurface(Modifier.fillMaxWidth(), glow = liveTint, corner = 24.dp, padding = 16.dp) {
+    FluxSurface(Modifier.fillMaxWidth(), glow = liveTint, corner = 30.dp, padding = 18.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
@@ -1113,28 +1117,22 @@ private fun VoicePanel(status: NetworkStatus?, onToggle: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Button(
+            FluxPrimaryButton(
+                text = when {
+                    starting -> "Cancel"
+                    active -> "Stop voice"
+                    else -> "Start voice"
+                },
                 onClick = onToggle,
                 modifier = Modifier.weight(1f),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (active) FluxMint else accent,
-                    contentColor = FluxInk,
-                ),
-            ) {
-                Text(
-                    when {
-                        starting -> "Cancel"
-                        active -> "Stop voice"
-                        else -> "Start voice"
-                    },
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+                tint = if (active) FluxMint else accent,
+            )
             if (active) {
-                OutlinedButton(onClick = { VoiceChat.setMuted(!muted) }, shape = RoundedCornerShape(16.dp)) {
-                    Text(if (muted) "Unmute" else "Mute")
-                }
+                FluxOutlineButton(
+                    text = if (muted) "Unmute" else "Mute",
+                    onClick = { VoiceChat.setMuted(!muted) },
+                    modifier = Modifier.heightIn(min = 52.dp),
+                )
             }
         }
         AnimatedVisibility(

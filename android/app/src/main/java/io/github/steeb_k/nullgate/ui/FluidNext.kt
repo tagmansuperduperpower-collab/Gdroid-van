@@ -32,6 +32,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -127,7 +130,7 @@ fun FluxBackdrop(
     )
     val dust = remember {
         val rnd = java.util.Random(19)
-        List(76) { Offset(rnd.nextFloat(), rnd.nextFloat()) to (0.10f + rnd.nextFloat() * 0.45f) }
+        List(48) { Offset(rnd.nextFloat(), rnd.nextFloat()) to (0.10f + rnd.nextFloat() * 0.45f) }
     }
     Box(modifier) {
         Canvas(Modifier.fillMaxSize()) {
@@ -164,7 +167,7 @@ fun FluxBackdrop(
             // Liquid light ribbons weaving through the backdrop.
             fun ribbon(baseY: Float, amp: Float, freq: Float, offset: Float, phase: Float, colorA: Color, colorB: Color, width: Float) {
                 val path = Path()
-                val steps = 40
+                val steps = 28
                 var i = 0
                 while (i <= steps) {
                     val t = i / steps.toFloat()
@@ -267,10 +270,23 @@ fun FluxSurface(
     val source = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(corner)
     val edgeGlow = if (glow.alpha > 0f) glow.copy(alpha = .42f) else Color.White.copy(alpha = .08f)
+    val hasGlow = glow.alpha > 0f
     FluidAppear(modifier = modifier, index = index) {
         Box(
             Modifier
                 .fillMaxWidth()
+                .then(
+                    if (hasGlow) Modifier.drawBehind {
+                        // Soft halo lifts glowing cards off the backdrop.
+                        val spread = 7.dp.toPx()
+                        drawRoundRect(
+                            color = glow.copy(alpha = .13f),
+                            topLeft = Offset(-spread, -spread),
+                            size = Size(size.width + spread * 2, size.height + spread * 2),
+                            cornerRadius = CornerRadius((corner + 7.dp).toPx()),
+                        )
+                    } else Modifier
+                )
                 .clip(shape)
                 .background(
                     Brush.linearGradient(
@@ -294,6 +310,29 @@ fun FluxSurface(
                     } else Modifier
                 ),
         ) {
+            if (hasGlow) {
+                // A light sheen drifts across the hero cards every few seconds.
+                val sheenTransition = rememberInfiniteTransition(label = "flux-sheen")
+                val sheen by sheenTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(tween(4600, easing = FastOutSlowInEasing)),
+                    label = "flux-sheen-x",
+                )
+                Canvas(Modifier.matchParentSize().clip(shape)) {
+                    val band = size.width * .32f
+                    val x = -band + sheen * (size.width + band * 1.5f)
+                    drawRect(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color.Transparent, Color.White.copy(alpha = .065f), Color.Transparent),
+                            start = Offset(x, 0f),
+                            end = Offset(x + band, size.height * .7f),
+                        ),
+                        topLeft = Offset(x, 0f),
+                        size = Size(band, size.height),
+                    )
+                }
+            }
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -385,23 +424,41 @@ fun FluxDock(
     onSelect: (Int) -> Unit,
 ) {
     val accent = MaterialTheme.colorScheme.primary
+    val bob = rememberInfiniteTransition(label = "dock-bob")
+    val bobPhase by bob.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "dock-bob-phase",
+    )
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         val itemWidth = maxWidth / items.size
         val indicatorX by animateDpAsState(
             targetValue = itemWidth * selected,
-            animationSpec = spring(dampingRatio = .76f, stiffness = 320f),
+            animationSpec = spring(dampingRatio = .58f, stiffness = 300f),
             label = "dock-slide",
         )
+        val dockShape = RoundedCornerShape(34.dp)
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(70.dp)
-                .clip(RoundedCornerShape(28.dp))
+                .graphicsLayer { translationY = -bobPhase * 3f }
+                .drawBehind {
+                    val spread = 6.dp.toPx()
+                    drawRoundRect(
+                        color = accent.copy(alpha = .12f),
+                        topLeft = Offset(-spread, -spread),
+                        size = Size(size.width + spread * 2, size.height + spread * 2),
+                        cornerRadius = CornerRadius((34.dp).toPx() + spread),
+                    )
+                }
+                .height(74.dp)
+                .clip(dockShape)
                 .background(
                     Brush.verticalGradient(
                         listOf(FluxPanelHi.copy(alpha = .97f), FluxPanel.copy(alpha = .99f)),
@@ -411,34 +468,39 @@ fun FluxDock(
                     1.dp,
                     Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = .20f),
-                            accent.copy(alpha = .28f),
-                            Color.White.copy(alpha = .04f),
+                            Color.White.copy(alpha = .22f),
+                            accent.copy(alpha = .32f),
+                            Color.White.copy(alpha = .05f),
                         ),
                     ),
-                    RoundedCornerShape(28.dp),
+                    dockShape,
                 ),
         ) {
             Box(
                 Modifier
                     .offset(x = indicatorX)
-                    .padding(horizontal = 6.dp, vertical = 7.dp)
-                    .width(itemWidth - 12.dp)
+                    .padding(horizontal = 7.dp, vertical = 8.dp)
+                    .width(itemWidth - 14.dp)
                     .fillMaxHeight()
-                    .clip(RoundedCornerShape(21.dp))
+                    .graphicsLayer {
+                        val s = 1f + .025f * bobPhase
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(RoundedCornerShape(26.dp))
                     .background(
                         Brush.linearGradient(
-                            listOf(accent.copy(alpha = .28f), FluxViolet.copy(alpha = .20f)),
+                            listOf(accent.copy(alpha = .34f), FluxViolet.copy(alpha = .24f)),
                         )
                     )
-                    .border(1.dp, accent.copy(alpha = .36f), RoundedCornerShape(21.dp)),
+                    .border(1.dp, accent.copy(alpha = .44f), RoundedCornerShape(26.dp)),
             )
             Row(Modifier.fillMaxSize()) {
                 items.forEachIndexed { index, item ->
                     val active = index == selected
                     val lift by animateFloatAsState(
-                        targetValue = if (active) 1.10f else 1f,
-                        animationSpec = spring(dampingRatio = .55f, stiffness = 600f),
+                        targetValue = if (active) 1.12f else 1f,
+                        animationSpec = spring(dampingRatio = .48f, stiffness = 620f),
                         label = "dock-icon-$index",
                     )
                     val tint by animateColorAsState(
@@ -460,7 +522,12 @@ fun FluxDock(
                             tint = tint,
                             modifier = Modifier
                                 .size(21.dp)
-                                .graphicsLayer { scaleX = lift; scaleY = lift },
+                                .graphicsLayer {
+                                    scaleX = lift
+                                    scaleY = lift
+                                    translationY = if (active) -2.5f * bobPhase else 0f
+                                    rotationZ = if (active) sin(bobPhase * 6.2831f) * 3.5f else 0f
+                                },
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
@@ -571,9 +638,9 @@ fun FluxTopBar(
                 FluxPulseDot(online)
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    if (online) "PRIVATE MESH ACTIVE" else "MESH STANDBY",
+                    if (online) "Connected" else "Offline",
                     color = statusTint,
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = .5.sp),
                     fontWeight = FontWeight.SemiBold,
                 )
             }
@@ -591,21 +658,30 @@ fun FluxTopBar(
 
 @Composable
 fun FluxPulseDot(online: Boolean, size: Dp = 7.dp) {
-    val transition = rememberInfiniteTransition(label = "pulse-dot")
-    val wave by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
-        label = "pulse-dot-wave",
-    )
+    val wave: State<Float>? = if (online) {
+        val transition = rememberInfiniteTransition(label = "pulse-dot")
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1500), RepeatMode.Reverse),
+            label = "pulse-dot-wave",
+        )
+    } else null
     val color = if (online) FluxMint else FluxMuted
     Box(Modifier.size(size * 2.4f), contentAlignment = Alignment.Center) {
-        if (online) {
+        if (wave != null) {
             Box(
                 Modifier
-                    .size(size * (1.2f + wave * 1.1f))
+                    .size(size * 2.2f)
+                    .graphicsLayer {
+                        val w = wave.value
+                        val s = .42f + w * .58f
+                        scaleX = s
+                        scaleY = s
+                        alpha = (1f - w).coerceIn(0f, 1f)
+                    }
                     .clip(CircleShape)
-                    .background(color.copy(alpha = .22f * (1f - wave))),
+                    .background(color.copy(alpha = .24f)),
             )
         }
         Box(Modifier.size(size).clip(CircleShape).background(color))
@@ -809,17 +885,25 @@ fun FluxAvatar(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val source = remember { MutableInteractionSource() }
-    val transition = rememberInfiniteTransition(label = "avatar-breath")
-    val breath by transition.animateFloat(
-        initialValue = 1f,
-        targetValue = if (pulse) 1.035f else 1f,
-        animationSpec = infiniteRepeatable(tween(1700), RepeatMode.Reverse),
-        label = "avatar-breath-scale",
-    )
+    // Only avatars that actually pulse carry an infinite animation; the many
+    // static avatars in lists cost nothing per frame.
+    val breath: State<Float>? = if (pulse) {
+        val transition = rememberInfiniteTransition(label = "avatar-breath")
+        transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.035f,
+            animationSpec = infiniteRepeatable(tween(1700), RepeatMode.Reverse),
+            label = "avatar-breath-scale",
+        )
+    } else null
     Box(
         Modifier
             .size(size)
-            .graphicsLayer { scaleX = breath; scaleY = breath }
+            .graphicsLayer {
+                val s = breath?.value ?: 1f
+                scaleX = s
+                scaleY = s
+            }
             .then(
                 if (onClick != null) {
                     Modifier.fluidPress(source).clickable(source, indication = null, onClick = onClick)
@@ -933,10 +1017,110 @@ fun FluxActionTile(
     }
 }
 
+/** Rounded gradient action with a slow moving shine and springy press. */
+@Composable
+fun FluxPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.primary,
+) {
+    val source = remember { MutableInteractionSource() }
+    val shift = rememberInfiniteTransition(label = "flux-button")
+    val sweep by shift.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing)),
+        label = "flux-button-sweep",
+    )
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier
+            .heightIn(min = 52.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else .45f }
+            .fluidPress(source, pressedScale = .95f)
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(tint, FluxViolet, tint)))
+            .border(1.dp, Color.White.copy(alpha = .24f), shape)
+            .clickable(enabled = enabled, interactionSource = source, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            val band = size.width * .34f
+            val x = -band + sweep * (size.width + band * 1.4f)
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color.Transparent, Color.White.copy(alpha = .30f), Color.Transparent),
+                    start = Offset(x, 0f),
+                    end = Offset(x + band, size.height),
+                ),
+                topLeft = Offset(x, 0f),
+                size = Size(band, size.height),
+            )
+        }
+        Text(
+            text,
+            color = FluxInk,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
+        )
+    }
+}
+
+/** Glass outlined action that dips and tilts with the same spring as cards. */
+@Composable
+fun FluxOutlineButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.primary,
+) {
+    val source = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        modifier
+            .heightIn(min = 52.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else .45f }
+            .fluidPress(source, pressedScale = .95f)
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(FluxPanelHi.copy(alpha = .88f), FluxPanel.copy(alpha = .94f)),
+                )
+            )
+            .border(
+                1.5.dp,
+                Brush.linearGradient(
+                    listOf(
+                        tint.copy(alpha = .78f),
+                        FluxViolet.copy(alpha = .55f),
+                        tint.copy(alpha = .28f),
+                    )
+                ),
+                shape,
+            )
+            .clickable(enabled = enabled, interactionSource = source, indication = null, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = FluxText,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+        )
+    }
+}
+
 /**
- * Dialog replacement for AlertDialog with the FLUX surface: rises and springs
- * in, gradient glass, scrollable body that still works with the existing
- * per-dialog scroll areas.
+ * Dialog replacement for AlertDialog with the FLUX surface: springs and tilts
+ * in, gradient glass, and one scrollable body (the content itself must not
+ * add another vertical scroll).
  */
 @Composable
 fun FluxDialog(
@@ -950,8 +1134,8 @@ fun FluxDialog(
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val scale by animateFloatAsState(
-        targetValue = if (shown) 1f else .86f,
-        animationSpec = spring(dampingRatio = .70f, stiffness = 380f),
+        targetValue = if (shown) 1f else .78f,
+        animationSpec = spring(dampingRatio = .60f, stiffness = 340f),
         label = "flux-dialog-scale",
     )
     val alpha by animateFloatAsState(
@@ -966,23 +1150,29 @@ fun FluxDialog(
         Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
             Column(
                 Modifier
-                    .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        rotationZ = (1f - scale) * -26f
+                        translationY = (1f - scale) * 44f
+                        this.alpha = alpha
+                    }
                     .widthIn(max = 560.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(30.dp))
+                    .clip(RoundedCornerShape(34.dp))
                     .background(Brush.verticalGradient(listOf(FluxPanelHi, FluxPanel)))
                     .border(
                         1.dp,
                         Brush.linearGradient(
                             listOf(
-                                accent.copy(alpha = .45f),
-                                Color.White.copy(alpha = .14f),
+                                accent.copy(alpha = .48f),
+                                Color.White.copy(alpha = .16f),
                                 Color.Transparent,
                             ),
                         ),
-                        RoundedCornerShape(30.dp),
+                        RoundedCornerShape(34.dp),
                     )
-                    .padding(22.dp),
+                    .padding(24.dp),
             ) {
                 Box(
                     Modifier
