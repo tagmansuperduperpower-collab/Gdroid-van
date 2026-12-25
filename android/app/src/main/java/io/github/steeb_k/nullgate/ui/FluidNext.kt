@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -103,25 +104,45 @@ fun FluxBackdrop(
     val drift by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(28000, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing)),
         label = "flux-drift",
+    )
+    val swirl by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(17000, easing = LinearEasing)),
+        label = "flux-swirl",
+    )
+    val sweep by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(13000, easing = LinearEasing)),
+        label = "flux-sweep",
     )
     val breathe by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(6200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(5600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "flux-breathe",
     )
     val dust = remember {
         val rnd = java.util.Random(19)
-        List(64) { Offset(rnd.nextFloat(), rnd.nextFloat()) to (0.10f + rnd.nextFloat() * 0.45f) }
+        List(76) { Offset(rnd.nextFloat(), rnd.nextFloat()) to (0.10f + rnd.nextFloat() * 0.45f) }
     }
     Box(modifier) {
         Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             val d = drift
-            drawRect(Brush.verticalGradient(listOf(FluxInk, Color(0xFF070B18), FluxInk)))
+            val s = swirl
+            val lum = .15f + .11f * breathe
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFF02040A), FluxInk, Color(0xFF081022), Color(0xFF04060E)),
+                    start = Offset(0f, 0f),
+                    end = Offset(w, h),
+                )
+            )
 
             fun blob(cx: Float, cy: Float, radius: Float, color: Color) {
                 drawCircle(
@@ -134,40 +155,73 @@ fun FluxBackdrop(
                     center = Offset(cx, cy),
                 )
             }
-            blob(w * (0.16f + 0.32f * d), h * (0.10f + 0.04f * breathe), w * 0.92f, accent.copy(alpha = .17f))
-            blob(w * (0.98f - 0.38f * d), h * (0.40f + 0.12f * d), w * 0.82f, FluxViolet.copy(alpha = .15f))
-            blob(w * (0.40f + 0.22f * (1f - d)), h * 1.04f, w * 1.0f, FluxRose.copy(alpha = .11f))
+            blob(w * (0.16f + 0.32f * d), h * (0.10f + 0.04f * breathe), w * 0.92f, accent.copy(alpha = .18f))
+            blob(w * (0.98f - 0.38f * d), h * (0.40f + 0.12f * d), w * 0.82f, FluxViolet.copy(alpha = .16f))
+            blob(w * (0.40f + 0.22f * (1f - d)), h * 1.04f, w * 1.0f, FluxRose.copy(alpha = .12f))
+            // A slow lantern of light crossing the darkness.
+            blob(w * (sweep * 1.2f - .1f), h * (0.22f + .08f * sin(s * 6.2831f)), w * .50f, Color.White.copy(alpha = .035f))
+
+            // Liquid light ribbons weaving through the backdrop.
+            fun ribbon(baseY: Float, amp: Float, freq: Float, offset: Float, phase: Float, colorA: Color, colorB: Color, width: Float) {
+                val path = Path()
+                val steps = 40
+                var i = 0
+                while (i <= steps) {
+                    val t = i / steps.toFloat()
+                    val x = w * t
+                    val y = h * (baseY + sin(t * freq + phase * 6.2831f) * amp + sin(t * freq * 2.3f + offset) * amp * .35f)
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    i++
+                }
+                drawPath(
+                    path,
+                    brush = Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            colorA.copy(alpha = lum),
+                            colorB.copy(alpha = lum * .85f),
+                            Color.Transparent,
+                        )
+                    ),
+                    style = Stroke(width = width, cap = StrokeCap.Round),
+                )
+            }
+            ribbon(.30f, .065f, 6.8f, 1.1f, s, accent, FluxViolet, 1.4.dp.toPx())
+            ribbon(.43f, .050f, 8.5f, 2.4f, s + .37f, FluxViolet, FluxRose, 1.0.dp.toPx())
+            ribbon(.69f, .080f, 5.6f, .7f, 1f - s, accent, FluxMint, 1.1.dp.toPx())
 
             // technical grid
-            val step = 58.dp.toPx()
-            var gx = (w % step) / 2f
+            val gridStep = 58.dp.toPx()
+            var gx = (w % gridStep) / 2f
             while (gx < w) {
-                drawLine(Color.White.copy(alpha = .020f), Offset(gx, 0f), Offset(gx, h), 1f)
-                gx += step
+                drawLine(Color.White.copy(alpha = .018f), Offset(gx, 0f), Offset(gx, h), 1f)
+                gx += gridStep
             }
-            var gy = 0f
+            var gy = (h * .04f * d) % gridStep
             while (gy < h) {
-                drawLine(Color.White.copy(alpha = .020f), Offset(0f, gy), Offset(w, gy), 1f)
-                gy += step
+                drawLine(Color.White.copy(alpha = .018f), Offset(0f, gy), Offset(w, gy), 1f)
+                gy += gridStep
             }
 
-            // drifting dust
+            // drifting dust with gentle parallax
             dust.forEachIndexed { i, pair ->
                 val p = pair.first
                 val a = pair.second
                 val twinkle = 0.45f + 0.55f * sin(breathe * 6.2831f + i * 1.7f)
+                val x = p.x * w + sin(drift * 6.2831f + i * 2.1f) * 12f
+                val y = p.y * h + cos(drift * 4.1f + i * 1.3f) * 9f
                 drawCircle(
-                    color = Color.White.copy(alpha = a * 0.42f * twinkle),
-                    radius = if (i % 9 == 0) 1.7f else 1.0f,
-                    center = Offset(p.x * w, p.y * h),
+                    color = Color.White.copy(alpha = a * 0.45f * twinkle * (.65f + .35f * breathe)),
+                    radius = if (i % 11 == 0) 2.0f else 1.0f,
+                    center = Offset(x, y),
                 )
             }
 
             drawRect(
                 Brush.radialGradient(
-                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = .42f)),
+                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = .48f)),
                     center = Offset(w / 2f, h * .40f),
-                    radius = h * .92f,
+                    radius = h * .95f,
                 )
             )
         }
@@ -631,7 +685,7 @@ fun FluxOrb(online: Boolean, modifier: Modifier = Modifier, size: Dp = 140.dp) {
                 )
             }
             repeat(36) { i ->
-                val angle = Math.toRadians((i * 10.0))
+                val angle = Math.toRadians((i * 10.0 + counter * .25f))
                 val inner = r * .95f
                 val outer = if (i % 3 == 0) r * .99f else r * .975f
                 drawLine(
@@ -639,6 +693,24 @@ fun FluxOrb(online: Boolean, modifier: Modifier = Modifier, size: Dp = 140.dp) {
                     start = Offset(c.x + cos(angle).toFloat() * inner, c.y + sin(angle).toFloat() * inner),
                     end = Offset(c.x + cos(angle).toFloat() * outer, c.y + sin(angle).toFloat() * outer),
                     strokeWidth = 1.2f,
+                )
+            }
+            if (online) {
+                // Two satellites ride the light arcs and leave a soft trail.
+                listOf(spin to 122f, counter to -58f).forEach { (angleDeg, offset) ->
+                    val a = Math.toRadians((angleDeg + offset).toDouble())
+                    val orbit = r * .78f
+                    val sat = Offset(c.x + cos(a).toFloat() * orbit, c.y + sin(a).toFloat() * orbit)
+                    drawCircle(color = core.copy(alpha = .22f), radius = 9.dp.toPx(), center = sat)
+                    drawCircle(color = Color.White.copy(alpha = .95f), radius = 2.2.dp.toPx(), center = sat)
+                }
+                // Breathing halo that expands as the core inhales.
+                val halo = r * (.62f + .12f * breathe)
+                drawCircle(
+                    color = core.copy(alpha = .10f + .08f * (1f - breathe)),
+                    radius = halo,
+                    center = c,
+                    style = Stroke(width = 1.4.dp.toPx()),
                 )
             }
         }

@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -278,6 +279,12 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
             }
             FluxChip("LIVE", FluxMint)
         }
+        FluxEnergyLine(
+            online = status.online,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp).height(14.dp),
+            height = 14.dp,
+            alpha = .8f,
+        )
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
                 Column(
@@ -285,25 +292,11 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean = false) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Box(
-                        Modifier
-                            .size(76.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(MaterialTheme.colorScheme.primary.copy(alpha = .28f), Color.Transparent),
-                                )
-                            )
-                            .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .35f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.Chat,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(30.dp),
-                        )
-                    }
+                    FluxBeacon(
+                        Icons.Default.Chat,
+                        size = 128.dp,
+                        online = status.online,
+                    )
                     Spacer(Modifier.size(14.dp))
                     Text(
                         "No messages yet",

@@ -128,15 +128,18 @@ fun AppScreen(
                             transitionSpec = {
                                 val forward = targetState > initialState
                                 (
-                                    fadeIn(tween(300)) +
+                                    fadeIn(tween(260)) +
                                         slideInHorizontally(
-                                            animationSpec = spring(dampingRatio = .86f, stiffness = 380f),
-                                        ) { if (forward) it / 3 else -it / 3 } +
-                                        scaleIn(initialScale = .96f, animationSpec = tween(320))
+                                            animationSpec = spring(dampingRatio = .70f, stiffness = 300f),
+                                        ) { if (forward) it * 2 / 3 else -it * 2 / 3 } +
+                                        scaleIn(
+                                            initialScale = .84f,
+                                            animationSpec = spring(dampingRatio = .58f, stiffness = 360f),
+                                        )
                                     ) togetherWith (
-                                    fadeOut(tween(170)) +
-                                        slideOutHorizontally(tween(240)) { if (forward) -it / 4 else it / 4 } +
-                                        scaleOut(targetScale = .98f, animationSpec = tween(220))
+                                    fadeOut(tween(150)) +
+                                        slideOutHorizontally(tween(260)) { if (forward) -it * 2 / 5 else it * 2 / 5 } +
+                                        scaleOut(targetScale = .90f, animationSpec = tween(220))
                                     )
                             },
                             label = "flux-tab",
@@ -253,7 +256,13 @@ private fun HomeTab(
                     }
                     FluxOrb(online, size = 104.dp)
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(6.dp))
+                FluxEnergyLine(
+                    online = online,
+                    modifier = Modifier.fillMaxWidth().height(24.dp),
+                    height = 24.dp,
+                )
+                Spacer(Modifier.height(2.dp))
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -663,7 +672,7 @@ private fun EmptyState(text: String) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        FluxOrb(online = false, size = 120.dp)
+        FluxBeacon(Icons.Default.Devices, size = 128.dp, online = false)
         Spacer(Modifier.height(14.dp))
         Text(text, color = FluxMuted, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
     }
@@ -678,7 +687,14 @@ private fun NoNetwork(onCreate: () -> Unit, onJoin: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         FluxOrb(online = false, size = 168.dp)
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(4.dp))
+        FluxEnergyLine(
+            online = false,
+            modifier = Modifier.width(220.dp).height(24.dp),
+            height = 24.dp,
+            alpha = .7f,
+        )
+        Spacer(Modifier.height(10.dp))
         Text(
             "Your private network",
             color = FluxText,

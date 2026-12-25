@@ -34,20 +34,20 @@ fun FluidAppear(
 ) {
     val state = remember { MutableTransitionState(false) }
     LaunchedEffect(Unit) {
-        delay((index.coerceIn(0, 8) * 32).toLong())
+        delay((index.coerceIn(0, 9) * 30).toLong())
         state.targetState = true
     }
     AnimatedVisibility(
         visibleState = state,
         modifier = modifier,
-        enter = fadeIn(tween(260)) +
+        enter = fadeIn(tween(240)) +
             slideInVertically(
-                animationSpec = spring(dampingRatio = .86f, stiffness = 420f),
-                initialOffsetY = { it / 7 },
+                animationSpec = spring(dampingRatio = .74f, stiffness = 330f),
+                initialOffsetY = { it / 5 },
             ) +
             scaleIn(
-                initialScale = .965f,
-                animationSpec = spring(dampingRatio = .82f, stiffness = 500f),
+                initialScale = .86f,
+                animationSpec = spring(dampingRatio = .64f, stiffness = 360f),
             ),
     ) { content() }
 }
@@ -55,16 +55,17 @@ fun FluidAppear(
 /** Spring press feedback for any clickable surface. */
 fun Modifier.fluidPress(
     source: MutableInteractionSource,
-    pressedScale: Float = .972f,
+    pressedScale: Float = .94f,
 ): Modifier = composed {
     val pressed by source.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = .52f, stiffness = 760f),
+        animationSpec = spring(dampingRatio = .48f, stiffness = 720f),
         label = "fluid-press",
     )
     graphicsLayer {
         scaleX = scale
         scaleY = scale
+        translationY = (1f - scale) * 26f
     }
 }

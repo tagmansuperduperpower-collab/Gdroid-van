@@ -4,8 +4,13 @@ GVAN 1.9.3 is the final version. It rebuilds the whole interface on a new
 design language called FLUX.
 
 - New FLUX design system replaces the old screens: deep-space aurora backdrop
-  with drifting colour fields, a technical grid and twinkling dust, glass
-  surfaces with lit gradient edges and a floating glass dock.
+  with drifting colour fields, liquid light ribbons, a slow sweeping lantern,
+  a parallax dust field, a technical grid and glass surfaces with lit
+  gradient edges and a floating glass dock.
+- Kinetic layer: woven energy lines pulse inside the home hero card and beneath
+  the chat header with a travelling spark, the network core orb gained orbit
+  ticks, two satellites and a breathing halo, and empty states now use an
+  orbital beacon ringed with rotating arcs.
 - New home command deck: an animated network core orb (counter-rotating light
   arcs around a breathing plasma centre), live device/latency stats and a
   two-by-two grid of quick tiles for Network, Members, Chat and Settings.
