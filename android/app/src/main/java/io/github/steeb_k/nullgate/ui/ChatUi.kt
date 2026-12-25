@@ -371,47 +371,18 @@ fun ChatTab(status: NetworkStatus?, bottomBarVisible: Boolean, ui: ChatUiState) 
             }
 
             // Jump back to the newest message when reading older ones.
-            AnimatedVisibility(
+            JumpToLatest(
                 visible = !ui.followLatest && messages.isNotEmpty(),
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
-                enter = fadeIn(tween(180)) + scaleIn(initialScale = .78f, animationSpec = spring(dampingRatio = .52f, stiffness = 520f)) +
-                    slideInVertically(spring(dampingRatio = .55f, stiffness = 480f)) { it / 2 },
-                exit = fadeOut(tween(140)) + scaleOut(targetScale = .82f),
             ) {
-                val jumpSource = remember { MutableInteractionSource() }
-                Row(
-                    Modifier
-                        .fluidPress(jumpSource, pressedScale = .92f)
-                        .clip(RoundedCornerShape(50))
-                        .background(Brush.linearGradient(listOf(ChatPanelBright, ChatPanel)))
-                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .55f), RoundedCornerShape(50))
-                        .clickable(jumpSource, indication = null) {
-                            ui.followLatest = true
-                            ui.autoScroll = true
-                            scope.launch {
-                                try {
-                                    if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
-                                } finally {
-                                    ui.autoScroll = false
-                                }
-                            }
-                        }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        "Latest",
-                        color = ChatText,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
+                ui.followLatest = true
+                ui.autoScroll = true
+                scope.launch {
+                    try {
+                        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+                    } finally {
+                        ui.autoScroll = false
+                    }
                 }
             }
         }
@@ -914,6 +885,50 @@ private fun FluxSendButton(canSend: Boolean, onSend: () -> Unit) {
                         scaleY = 1f - .18f * abs(fly - back)
                         rotationZ = if (b < 0.5f) fly * 38f else -38f * (1f - back)
                     },
+            )
+        }
+    }
+}
+
+/** Floating "Latest" pill shown while the reader is above the newest message. */
+@Composable
+private fun JumpToLatest(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(180)) + scaleIn(
+            initialScale = .78f,
+            animationSpec = spring(dampingRatio = .52f, stiffness = 520f),
+        ) + slideInVertically(spring(dampingRatio = .55f, stiffness = 480f)) { it / 2 },
+        exit = fadeOut(tween(140)) + scaleOut(targetScale = .82f),
+    ) {
+        val jumpSource = remember { MutableInteractionSource() }
+        Row(
+            Modifier
+                .fluidPress(jumpSource, pressedScale = .92f)
+                .clip(RoundedCornerShape(50))
+                .background(Brush.linearGradient(listOf(ChatPanelBright, ChatPanel)))
+                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = .55f), RoundedCornerShape(50))
+                .clickable(jumpSource, indication = null, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Default.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                "Latest",
+                color = ChatText,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
             )
         }
     }
