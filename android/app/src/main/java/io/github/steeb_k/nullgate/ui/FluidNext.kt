@@ -59,9 +59,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 // ---------------------------------------------------------------------------
-// FLUX design language (GVAN 1.9.3)
+// FLUX interface (GVAN 1.9.3)
 //
-// A single source of truth for the next-generation interface: deep-space
+// One place for the shared interface pieces: deep-space
 // surfaces, aurora light, gradient glass, a floating dock and spring-driven
 // motion. Every screen composes these pieces so the whole app feels like one
 // continuous surface instead of separate pages.
@@ -85,6 +85,11 @@ fun decodeAvatar(encoded: String): ImageBitmap? = runCatching {
         android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
     }
 }.getOrNull()
+
+/** Composition-friendly wrapper so avatars are decoded once per image string. */
+@Composable
+fun rememberAvatar(encoded: String?): ImageBitmap? =
+    remember(encoded) { encoded?.let { decodeAvatar(it) } }
 
 // ---------------------------------------------------------------------------
 // Ambient background
@@ -130,7 +135,10 @@ fun FluxBackdrop(
     )
     val dust = remember {
         val rnd = java.util.Random(19)
-        List(48) { Offset(rnd.nextFloat(), rnd.nextFloat()) to (0.10f + rnd.nextFloat() * 0.45f) }
+        List(36) { Offset(rnd.nextFloat(), rnd.nextFloat()) to (0.10f + rnd.nextFloat() * 0.45f) }
+    }
+    val backgroundImage = remember(backgroundBase64) {
+        backgroundBase64?.let { decodeAvatar(it) }
     }
     Box(modifier) {
         Canvas(Modifier.fillMaxSize()) {
@@ -167,7 +175,7 @@ fun FluxBackdrop(
             // Liquid light ribbons weaving through the backdrop.
             fun ribbon(baseY: Float, amp: Float, freq: Float, offset: Float, phase: Float, colorA: Color, colorB: Color, width: Float) {
                 val path = Path()
-                val steps = 28
+                val steps = 22
                 var i = 0
                 while (i <= steps) {
                     val t = i / steps.toFloat()
@@ -230,19 +238,15 @@ fun FluxBackdrop(
         }
 
         if (backgroundVideoUri != null) {
-            VideoBackdrop(backgroundVideoUri, Modifier.fillMaxSize(), alpha = .38f)
-        } else {
-            backgroundBase64?.let { encoded ->
-                decodeAvatar(encoded)?.let { bitmap ->
-                    Image(
-                        bitmap,
-                        contentDescription = "App background",
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                        alpha = .16f,
-                    )
-                }
-            }
+            VideoBackdrop(backgroundVideoUri, Modifier.fillMaxSize(), alpha = .40f)
+        } else if (backgroundImage != null) {
+            Image(
+                backgroundImage,
+                contentDescription = "App background",
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+                alpha = .18f,
+            )
         }
         content()
     }
@@ -612,21 +616,7 @@ fun FluxTopBar(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(Brush.linearGradient(listOf(accent, FluxViolet)))
-                .border(1.dp, Color.White.copy(alpha = .28f), RoundedCornerShape(14.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "G",
-                color = FluxInk,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Black,
-            )
-        }
+        GvanLogoBadge(Modifier.size(40.dp), size = 40.dp, corner = 14.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(
                 "GVAN",
@@ -645,8 +635,9 @@ fun FluxTopBar(
                 )
             }
         }
+        val avatar = rememberAvatar(profile.avatarBase64)
         FluxAvatar(
-            bitmap = profile.avatarBase64?.let { decodeAvatar(it) },
+            bitmap = avatar,
             size = 44.dp,
             label = profile.displayName,
             online = online,
@@ -846,7 +837,7 @@ fun FluxToggle(online: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier 
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                if (online) "Broadcasting securely" else "Paused on this device",
+                if (online) "Online on this network" else "Paused on this device",
                 color = if (online) FluxMint else FluxMuted,
                 style = MaterialTheme.typography.bodySmall,
             )

@@ -19,15 +19,15 @@ Download both versions from the [GitHub Releases](https://github.com/tagmansuper
 
 ## Roadmap
 
-Current status (1.9.2):
+Current status (1.9.3, final release):
 
-- **Chat** — done: text, photos, reply and delete
-- **Profile** — done: name, bio, picture and background
+- **Chat** — done: text, photos, reply, delete and clear local history
+- **Profile** — done: name, bio, picture, image or video background
 - **Add friends** — done: 5-character code or QR
 - **Voice chat** — done
-- **Other** — Gdroid van bot and ping improvements
+- **Other** — new FLUX interface, new GVAN logo, steadier ping and relay fixes
 
-Sham is continuing GVAN updates from 1.9.0 through 1.9.3. 1.9.3 will be the last version, and there will be no more GVAN updates after that.
+GVAN 1.9.3 is the last version. There will be no more GVAN updates after it.
 
 ## How Sham builds the APK
 

@@ -597,6 +597,11 @@ object EngineHolder {
         }
     }
 
+    /** Clear the chat messages kept on this phone. */
+    fun clearChatHistory() {
+        _chatMessages.value = emptyList()
+    }
+
     fun setChatTyping(typing: Boolean) {
         // Called on every keystroke; it must not block the text field.
         scope.launch {

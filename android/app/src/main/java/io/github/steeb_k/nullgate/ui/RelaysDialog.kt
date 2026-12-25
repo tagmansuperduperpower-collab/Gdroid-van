@@ -73,12 +73,12 @@ fun RelaysDialog(onDismiss: () -> Unit) {
         }
     }
 
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text("Relay servers") },
         text = {
             val st = status
-            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+            Column {
                 error?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.size(8.dp))
@@ -90,14 +90,14 @@ fun RelaysDialog(onDismiss: () -> Unit) {
 
                 if (st.servers.isEmpty()) {
                     Text(
-                        "GVAN uses the public iroh relays to help devices find each " +
-                            "other. Add your own relay to carry that traffic instead.",
+                        "GVAN uses public iroh relays to help devices find each other. " +
+                            "Add your own relay if you want that traffic to go through it instead.",
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 } else {
                     WarningCard(
-                        "Set these same relays — same address and token — on every device. " +
-                            "A device without them cannot be reached by the ones that have them."
+                        "Use the same relays, with the same address and token, on every device. " +
+                            "Devices without them may not be able to reach the ones that have them."
                     )
                     Spacer(Modifier.size(12.dp))
                 }
@@ -163,11 +163,11 @@ private fun ApplyState(apply: RelayApply) {
     when (apply) {
         is RelayApply.Applied -> Unit
         is RelayApply.Pending -> {
-            Text("Saved; still applying…", style = MaterialTheme.typography.bodySmall)
+            Text("Saved. Applying now…", style = MaterialTheme.typography.bodySmall)
             Spacer(Modifier.size(8.dp))
         }
         is RelayApply.Failed -> {
-            WarningCard("Saved, but not applied — restart GVAN. (${apply.reason})")
+            WarningCard("Saved, but not applied. Restart GVAN. (${apply.reason})")
             Spacer(Modifier.size(8.dp))
         }
     }
@@ -177,10 +177,10 @@ private fun ApplyState(apply: RelayApply) {
 private fun PolicyChoice(selected: RelayPolicy, onSelect: (RelayPolicy) -> Unit) {
     val options = listOf(
         RelayPolicy.PREFERRED to
-            ("Keep as a backup (recommended)" to
-                "Your relay carries the traffic, but devices without it can still reach you."),
+            ("Use public relays as a backup (recommended)" to
+                "Your relay is used first, but devices without it can still reach you."),
         RelayPolicy.ONLY to
-            ("Never use them" to
+            ("Never use public relays" to
                 "Only your relays. Devices without them cannot reach you at all."),
     )
     options.forEach { (mode, text) ->
@@ -202,14 +202,13 @@ private fun PolicyChoice(selected: RelayPolicy, onSelect: (RelayPolicy) -> Unit)
 private fun AddRelayDialog(onDismiss: () -> Unit, onAdd: (String, String?) -> Unit) {
     var url by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
-    AlertDialog(
+    FluxDialog(
         onDismissRequest = onDismiss,
         title = { Text("Add a relay server") },
         text = {
             Column {
                 Text(
-                    "The address of your own iroh relay. If it requires an access token, " +
-                        "paste it below.",
+                    "Address of your iroh relay. If it needs an access token, paste it below.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.size(8.dp))

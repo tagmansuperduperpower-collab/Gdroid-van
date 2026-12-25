@@ -116,14 +116,14 @@ fun AppDialogs(
         Dialog.RestoreOriginator -> OriginatorKeyDialog(onDismiss, allowExport = false)
         Dialog.Rotate -> ConfirmDialog(
             title = "Rotate network?",
-            body = "This revokes every current member and issues a fresh ticket. Members must " +
-                "re-join with the new ticket.",
+            body = "This removes every current member and creates a new ticket. " +
+                "Everyone must re-join with the new ticket.",
             onDismiss = onDismiss,
         ) { run { EngineHolder.rotateNetwork() }; onDismiss() }
         Dialog.Delete -> ConfirmDialog(
             title = if (status?.isOriginator == true) "Delete network?" else "Delete network from this device?",
             body = if (status?.isOriginator == true)
-                "This dissolves the network for everyone. This cannot be undone."
+                "This closes the network for everyone. This cannot be undone."
             else
                 "This removes your device from the network and clears its local membership. Other members will no longer see your profile.",
             onDismiss = onDismiss,
@@ -296,7 +296,7 @@ private fun JoinDialog(onDismiss: () -> Unit, onScanTicket: ((String?) -> Unit) 
                 )
                 Spacer(Modifier.size(8.dp))
                 Text(
-                    "Enter the 5-character code from the host and you join straight away — no host approval needed. The code works from anywhere (same Wi-Fi or mobile data). A QR or invite link is accepted too.",
+                    "Enter the 5-character code from the host and you join right away. It works on Wi-Fi or mobile data. You can also scan the host's QR code or open an invite link.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.size(4.dp))
@@ -490,7 +490,7 @@ private fun SettingsDialog(status: NetworkStatus?, onDismiss: () -> Unit) {
                     scope.launch { runCatching { EngineHolder.setRemoteAccessDisabled(it) } }
                 }
                 Spacer(Modifier.size(8.dp))
-                ToggleRow("Hide from member list", "Ask other members not to show this device (implies the block).", hidden) {
+                ToggleRow("Hide from member list", "Other members will not see this device in the list (also turns on blocking).", hidden) {
                     hidden = it
                     scope.launch { runCatching { EngineHolder.setHidden(it) } }
                 }
@@ -623,14 +623,14 @@ private fun MemberDetailDialog(
                     )
                     if (member.direct == false) {
                         Text(
-                            "Traffic to this member is going through a relay. For lower ping, add a relay server near both devices in Settings → Relay servers, or enable IPv6 / port forwarding so a direct path can form.",
+                            "Traffic to this member goes through a relay. For lower ping, add a relay near both devices in Settings → Add a relay server, or enable IPv6 / port forwarding so a direct path can form.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp),
                         )
                     } else if (member.direct == true) {
                         Text(
-                            "Traffic is taking a direct path to this member. Route quality depends on the Wi-Fi/mobile network between the two devices.",
+                            "This device is connected directly to this member. Speed still depends on the Wi-Fi or mobile network between you.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 4.dp),
@@ -758,16 +758,15 @@ private fun QrAndText(text: String) {
 @Composable
 private fun UpdateInfoDialog(onDismiss: () -> Unit) {
     val changes = listOf(
-        "Complete interface rebuild: a new FLUX design language replaces the old screens — aurora backdrop, glass surfaces, floating dock and spring motion everywhere.",
-        "New home screen: a live network core, device and latency stats, and one-tap access to Network, Members, Chat and Settings.",
-        "Chat restyled: gradient bubbles, a glass composer, a presence-aware header and the same WhatsApp-style grouping, photos, replies and voice.",
-        "Members and network screens rebuilt with presence rings, latency chips and clear Direct or Relay labels.",
-        "Settings reorganised into Identity, Voice, Network, Danger zone and About groups with a cleaner row layout.",
-        "Every tab now slides and scales with shared-axis motion; cards rise in a staggered flow and press with a spring.",
-        "Accent colours now apply across the whole new interface, including the dock, the network core and glass borders.",
-        "Profile backgrounds and looping video still work behind the new aurora layer.",
-        "Fixed crashes in profile editing, member details, activity log and update info: dialogs now use a single scroll area.",
-        "Ping is steadier and relay selection is smarter on mobile data, where UDP is often blocked.",
+        "New look across the app: a dark animated background, rounded glass-style cards and a floating tab bar (or a side rail on tablets).",
+        "Home has a live network core, device and ping stats, and shortcuts to Network, Members, Chat and Settings.",
+        "Chat: bigger bubbles, more animation, a larger message box and a send button that lights up. Your place and draft stay when you switch tabs, and a new clear button removes the chat from this phone.",
+        "New GVAN logo in the header and startup intro, with a livelier intro.",
+        "Video profile backgrounds now fill the whole screen properly.",
+        "Settings is tidier, with a new colour picker and clearer section names.",
+        "Text across the app was rewritten in plain English.",
+        "Fixed dialog crashes in profile edit, member details, activity log and update info.",
+        "Ping is steadier, and relay selection works better on mobile data.",
         "Final GVAN release: 1.9.3 is the last version. Credit · made by sham & slanZN",
     )
     FluxDialog(

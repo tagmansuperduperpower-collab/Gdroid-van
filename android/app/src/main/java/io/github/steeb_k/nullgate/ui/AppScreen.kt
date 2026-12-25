@@ -74,6 +74,9 @@ fun AppScreen(
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(0) }
     var dialog by remember { mutableStateOf<Dialog?>(null) }
+    // Kept here so the chat list scroll position and follow state survive tab
+    // switches (switching away disposes the ChatTab composable).
+    val chatUi = remember { ChatUiState() }
     val isTablet = LocalConfiguration.current.screenWidthDp >= 600
     LaunchedEffect(incomingInvite) {
         incomingInvite?.let {
@@ -116,8 +119,10 @@ fun AppScreen(
             }
         },
     ) { pad ->
-        FluxBackdrop(profile.backgroundBase64, profile.backgroundVideoUri, Modifier.fillMaxSize().padding(pad)) {
-            Column(Modifier.fillMaxSize()) {
+        // The background fills the whole screen (behind the dock and system
+        // bars); the page content alone keeps the Scaffold padding.
+        FluxBackdrop(profile.backgroundBase64, profile.backgroundVideoUri, Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(pad)) {
                 if (!chatTyping) FluxTopBar(profile, status?.online == true) { dialog = Dialog.Profile }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val tablet = maxWidth >= 600.dp
@@ -180,7 +185,7 @@ fun AppScreen(
                                     onAddFriend = { dialog = Dialog.FriendInvite },
                                 )
                                 2 -> MembersTab(status, onMember = { dialog = Dialog.MemberDetail(it) })
-                                3 -> ChatTab(status, bottomBarVisible = showBottomBar)
+                                3 -> ChatTab(status, bottomBarVisible = showBottomBar, ui = chatUi)
                                 else -> SettingsTab(status, onAction = { dialog = it }, onVoiceChat = onVoiceChat)
                             }
                         }
@@ -283,7 +288,7 @@ private fun HomeTab(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FluxActionTile(
                     "Network",
-                    "Members, routing and tickets",
+                    "Devices, routing and invites",
                     Icons.Default.Lan,
                     accent,
                     onNetwork,
@@ -292,7 +297,7 @@ private fun HomeTab(
                 )
                 FluxActionTile(
                     "Members",
-                    "Who's online and their ping",
+                    "Who is online and their ping",
                     Icons.Default.People,
                     FluxViolet,
                     onMembers,
@@ -305,7 +310,7 @@ private fun HomeTab(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FluxActionTile(
                     "Chat",
-                    "Group chat, photos and voice",
+                    "Group chat, photos and replies",
                     Icons.Default.Chat,
                     FluxMint,
                     onChat,
@@ -384,7 +389,7 @@ private fun IdentityCard(profile: LocalProfile, onClick: () -> Unit) {
     FluxSurface(Modifier.fillMaxWidth(), onClick = onClick, corner = 28.dp, padding = 16.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FluxAvatar(
-                bitmap = profile.avatarBase64?.let { decodeAvatar(it) },
+                bitmap = rememberAvatar(profile.avatarBase64),
                 size = 50.dp,
                 label = profile.displayName,
             )
@@ -474,7 +479,7 @@ private fun NetworkHero(
     FluxSurface(glow = accent, corner = 34.dp, padding = 22.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             FluxAvatar(
-                bitmap = profile.avatarBase64?.let { decodeAvatar(it) },
+                bitmap = rememberAvatar(profile.avatarBase64),
                 size = 62.dp,
                 label = profile.displayName,
                 online = status.online,
@@ -789,25 +794,25 @@ private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVo
         item {
             SettingButton(
                 "Activity log",
-                "Review network activity",
+                "See recent changes to this network",
                 Icons.Default.History,
                 onClick = { onAction(Dialog.AuditLog) },
             )
         }
         item {
             SettingButton(
-                "Relay servers",
-                "Add your own relay for lower latency",
+                "Add a relay server",
+                "Use your own relay to lower ping",
                 Icons.Default.Dns,
                 onClick = { onAction(Dialog.Relays) },
             )
         }
         if (status != null) {
-            item { FluxSectionTitle("Danger zone") }
+            item { FluxSectionTitle("Leave or delete") }
             item {
                 SettingButton(
                     "Delete network",
-                    if (status.isOriginator) "Dissolve this network for every device" else "Remove this device from the network",
+                    if (status.isOriginator) "Close this network for every device" else "Remove this device from the network",
                     Icons.Default.Delete,
                     onClick = { onAction(Dialog.Delete) },
                     accent = FluxRose,
@@ -816,7 +821,7 @@ private fun SettingsTab(status: NetworkStatus?, onAction: (Dialog) -> Unit, onVo
             item {
                 SettingButton(
                     "Leave network",
-                    "Disconnect this device from the current network",
+                    "Remove this network from this phone",
                     Icons.Default.Logout,
                     onClick = { onAction(Dialog.Leave) },
                     accent = FluxAmber,
@@ -903,20 +908,20 @@ private fun AccentPickerCard() {
     }
     FluxSurface(Modifier.fillMaxWidth(), corner = 30.dp, padding = 18.dp) {
         Text(
-            "Accent color",
+            "Accent colour",
             color = FluxText,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
         )
         Text(
-            "Pick a colour for the whole app, or cycle the rainbow.",
+            "Choose an accent colour for the app, or cycle through the rainbow.",
             color = FluxMuted,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
         )
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AccentStore.presets.forEach { preset ->
@@ -943,6 +948,13 @@ private fun AccentPickerCard() {
                     }
                 }
             }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
                 Modifier
                     .size(34.dp)
@@ -951,6 +963,10 @@ private fun AccentPickerCard() {
                         Brush.sweepGradient(
                             listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red),
                         )
+                    )
+                    .then(
+                        if (mode == AccentStore.RAINBOW) Modifier.border(2.dp, Color.White.copy(alpha = .9f), CircleShape)
+                        else Modifier
                     )
                     .clickable { AccentStore.setMode(AccentStore.RAINBOW) },
                 contentAlignment = Alignment.Center,
@@ -972,17 +988,17 @@ private fun AccentPickerCard() {
                     Text("✓", color = Color(0xFF04121A), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 }
             }
+            Text(
+                when (mode) {
+                    AccentStore.RAINBOW -> "Rainbow"
+                    AccentStore.CUSTOM -> "Custom colour"
+                    else -> "Preset: " + (AccentStore.presets.firstOrNull { it.id == mode }?.label ?: "Cyan")
+                },
+                color = FluxMuted,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.weight(1f),
+            )
         }
-        Text(
-            when (mode) {
-                AccentStore.RAINBOW -> "Rainbow · animated"
-                AccentStore.CUSTOM -> "Custom colour"
-                else -> "Preset · " + (AccentStore.presets.firstOrNull { it.id == mode }?.label ?: "Cyan")
-            },
-            color = FluxMuted,
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(top = 8.dp),
-        )
         if (showHue) {
             Slider(
                 value = hue,

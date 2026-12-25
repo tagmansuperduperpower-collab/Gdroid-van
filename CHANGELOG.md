@@ -1,51 +1,41 @@
-## 1.9.3 — FLUX interface (final release)
+## 1.9.3 — Final release
 
-GVAN 1.9.3 is the final version. It rebuilds the whole interface on a new
-design language called FLUX.
+GVAN 1.9.3 is the last version. It gives the app a new look called FLUX and
+fixes a lot of rough edges.
 
-- New FLUX design system replaces the old screens: deep-space aurora backdrop
-  with drifting colour fields, liquid light ribbons, a slow sweeping lantern,
-  a parallax dust field, a technical grid and glass surfaces with lit
-  gradient edges and a floating glass dock.
-- Kinetic layer: woven energy lines pulse inside the home hero card and beneath
-  the chat header with a travelling spark, the network core orb gained orbit
-  ticks, two satellites and a breathing halo, and empty states now use an
-  orbital beacon ringed with rotating arcs.
-- New home screen: an animated network core orb (counter-rotating light
-  arcs around a breathing plasma centre), live device/latency stats and a
-  two-by-two grid of quick tiles for Network, Members, Chat and Settings.
-- Network and Members screens rebuilt with gradient-ring avatars, presence
-  dots, latency chips and Direct/Relay labels.
-- Chat restyled: gradient glass bubbles with lit edges, a glass composer that
-  lights up while you type, a presence-aware chat header, a new empty state and
-  a gradient send button. All 1.9.2 chat features are kept (grouping, photos
-  with full-screen zoom, swipe-to-reply, long-press menu, typing pill, voice).
-- Settings reorganised into Identity, Voice, Network, Danger zone and About
-  groups with a cleaner row layout and accent-tinted icons.
-- Every tab now slides, fades and scales with shared-axis spring motion; cards
-  rise in a staggered flow and every pressable surface dips with a spring.
-- All dialogs rebuilt on the FLUX glass surface: spring-in scale, drag handle,
-  gradient border and scrollable body.
-- Accent colours now flow through the whole interface: dock, orb, avatars,
-  buttons, chips and glass borders.
-- New FLUX type scale: tighter display headings and roomier body text.
-- The floating dock slides its highlight between tabs; the tablet rail uses the
-  same vocabulary.
-- Profile photo and looping video backgrounds still work behind the aurora
-  layer.
-- Fixed crashes on profile edit, member details, activity log and update info:
-  those dialogs had two scroll areas nested inside each other, which Android
-  rejects; the dialog body is now the only scroll area.
+- New look across the app: a dark animated background, rounded glass-style
+  cards, a floating tab bar on phones and a side rail on tablets.
+- Home screen has a live network core, device and ping stats, and shortcuts to
+  Network, Members, Chat and Settings.
+- Network and Members screens were rebuilt with new avatars, online dots, ping
+  labels and Direct or Relay tags.
+- Chat: bigger bubbles, more animation, a larger message box, and a send button
+  that lights up, spins and bursts when tapped. Your scroll position, draft and
+  reply are kept when you switch tabs. A new clear button removes the chat
+  history on this phone.
+- New GVAN logo in the app header and the startup intro. The intro has more
+  motion and still ends on the sham & slanZN credit.
+- Video profile backgrounds now fill the whole phone screen properly instead
+  of being cropped or letterboxed.
+- Settings was cleaned up: tidier rows, a new colour picker, and the old
+  "Danger zone" section is now "Leave or delete".
+- Text across the app, dialogs and docs was rewritten in plain English.
+- Relays dialog now uses the same look as the other dialogs. The relay policy
+  labels say what they mean: "Use public relays as a backup" and "Never use
+  public relays".
+- Fixed dialog crashes in profile edit, member details, activity log and update
+  info. Those dialogs had two scroll areas nested inside each other, which
+  Android rejects; now there is only one.
 - Ping fixes: RTT is smoothed so it follows real improvements quickly but
   ignores one-off spikes, stays valid across the 60-second background tick
   instead of blinking out, and refreshes the members list as soon as a new
   reading lands.
 - Relay fixes: Android now runs HTTPS relay latency probes, so on mobile
   networks that block UDP/7842 the endpoint can still measure and pick the
-  nearest relay instead of falling back to a distant one.
-- Cleaner wording across home, members, chat, settings and dialogs; rounder
-  cards, dock and dialogs, livelier bounce and drift on the dock and hero
-  cards, and lighter drawing in the backdrop and avatars.
+  nearest relay.
+- Small performance fixes: avatars and backgrounds are decoded once, dust and
+  ribbon drawing in the backdrop is lighter, and the accent picker layout no
+  longer shifts when you switch modes.
 
 ## 1.9.2 — Big update
 
